@@ -38,6 +38,32 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_27.app 2>/dev/null || sudo xcode-select -s /Applications/Xcode.app
 
+      - name: Cache SwiftPM Repositories
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ios/.build/repositories
+          key: spm-ios-${{ hashFiles('ios/Package.resolved') }}
+          restore-keys: |
+            spm-ios-
+
+      - name: Resolve SwiftPM Dependencies (with retry)
+        run: |
+          git config --global http.version HTTP/1.1
+          for attempt in 1 2 3; do
+            echo "SPM resolve attempt $attempt/3..."
+            if swift package resolve --package-path .; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "SPM resolve failed after 3 attempts"
+              exit 1
+            fi
+            echo "Transient git fetch error, retrying in 8s..."
+            sleep 8
+          done
+
       - name: SPM Build Check
         run: swift build --package-path . --sdk $(xcrun --sdk iphonesimulator --show-sdk-path) --triple arm64-apple-ios17.0-simulator
 
