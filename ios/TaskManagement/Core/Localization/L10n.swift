@@ -110,6 +110,17 @@ public enum L10n {
         public static var unskipSubtask: String { "tasks.unskipSubtask".localized }
         public static var subtaskSkippable: String { "tasks.subtaskSkippable".localized }
         public static var subtaskMandatory: String { "tasks.subtaskMandatory".localized }
+        public static var subtaskDetailTitle: String { "tasks.subtaskDetailTitle".localized }
+        public static func subtaskPosition(current: Int, total: Int) -> String {
+            "tasks.subtaskPosition".localized(with: current, total)
+        }
+        public static var prevSubtask: String { "tasks.prevSubtask".localized }
+        public static var nextSubtask: String { "tasks.nextSubtask".localized }
+        public static var noSubtaskNotes: String { "tasks.noSubtaskNotes".localized }
+        public static var addSubtaskNotes: String { "tasks.addSubtaskNotes".localized }
+        public static var descriptionHeader: String { "tasks.descriptionHeader".localized }
+        public static var showMore: String { "tasks.showMore".localized }
+        public static var showLess: String { "tasks.showLess".localized }
         public static var sectionTags: String { "tasks.sectionTags".localized }
         public static var tagsPlaceholder: String { "tasks.tagsPlaceholder".localized }
         public static var statusHeader: String { "tasks.statusHeader".localized }
@@ -212,6 +223,15 @@ public enum L10n {
         public static var createRecurringTitle: String { "tasks.createRecurringTitle".localized }
         public static var editRecurringTitle: String { "tasks.editRecurringTitle".localized }
         public static var deleteRecurring: String { "tasks.deleteRecurring".localized }
+    }
+
+    public enum Markdown {
+        public static var write: String { "markdown.write".localized }
+        public static var preview: String { "markdown.preview".localized }
+        public static var copy: String { "markdown.copy".localized }
+        public static var copied: String { "markdown.copied".localized }
+        public static var emptyPreview: String { "markdown.emptyPreview".localized }
+        public static var formatHint: String { "markdown.formatHint".localized }
     }
 
     public enum Projects {

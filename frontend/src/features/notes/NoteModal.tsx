@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 
 import { getLocalizedErrorMessage } from '@/api'
+import { FlexMarkdownEditor } from '@/components'
 import { useTranslation } from '@/i18n'
 import type { CreateNotePayload, Note, UpdateNotePayload } from '@/types'
 
@@ -97,8 +98,8 @@ export const NoteModal: React.FC<NoteModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 dark:bg-slate-950/75 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl text-slate-900 dark:text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 dark:bg-slate-950/75 backdrop-blur-sm animate-fade-in overflow-y-auto">
+      <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <i className="pi pi-bolt text-indigo-500 dark:text-indigo-400" />
@@ -200,15 +201,15 @@ export const NoteModal: React.FC<NoteModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              {t('noteModal.contentLabel')}
-            </label>
-            <textarea
-              rows={5}
+            <FlexMarkdownEditor
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChange={setContent}
+              label={t('noteModal.contentLabel')}
               placeholder={t('noteModal.contentPlaceholder')}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none resize-none transition-colors"
+              defaultMode={initialNote ? 'preview' : 'edit'}
+              resetKey={initialNote ? `note-${initialNote.id}-${isOpen}` : `new-${isOpen}`}
+              minRows={6}
+              previewMaxHeightClass="max-h-72"
             />
           </div>
 

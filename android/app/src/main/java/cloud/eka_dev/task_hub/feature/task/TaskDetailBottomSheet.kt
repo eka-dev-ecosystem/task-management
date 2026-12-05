@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -105,16 +106,6 @@ fun TaskDetailBottomSheet(
                             )
                         }
                     }
-                }
-
-                if (!currentTask.description.isNullOrEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = currentTask.description,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3
-                    )
                 }
             }
 
@@ -226,7 +217,8 @@ private fun DetailTabContent(
     var hasSubtaskDueDate by remember { mutableStateOf(false) }
     var subtaskDueDateDate by remember { mutableStateOf("") }
     var subtaskDueDateTime by remember { mutableStateOf("17:00") }
-    var editingSubtask by remember { mutableStateOf<Subtask?>(null) }
+    var selectedSubtaskId by remember { mutableStateOf<Long?>(null) }
+    var isDescriptionExpanded by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     val fullSubtaskDueDate = if (hasSubtaskDueDate && subtaskDueDateDate.isNotBlank()) "${subtaskDueDateDate}T${subtaskDueDateTime}:00Z" else null
@@ -235,9 +227,49 @@ private fun DetailTabContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Task Description Card (Flex Markdown Full-Read)
+        if (task.description.isNotBlank()) {
+            val isLongDesc = task.description.length > 260 || task.description.count { it == '\n' } > 4
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.description_header),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isLongDesc) {
+                        Text(
+                            text = stringResource(if (isDescriptionExpanded) R.string.show_less else R.string.show_more),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandPrimary,
+                            modifier = Modifier.clickable { isDescriptionExpanded = !isDescriptionExpanded }
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                ) {
+                    FlexMarkdownView(
+                        content = task.description,
+                        modifier = Modifier.padding(12.dp),
+                        maxBlocks = if (isLongDesc && !isDescriptionExpanded) 4 else null
+                    )
+                }
+            }
+        }
         // Status Stepper / Selector
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -467,7 +499,7 @@ private fun DetailTabContent(
             }
         }
 
-        // Subtask Checklist Items
+        // Subtask Checklist Items (Compact Scannable Rows -> Opens Dedicated SubtaskDetailBottomSheet)
         if (task.subtasks.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 task.subtasks.forEach { subtask ->
@@ -476,7 +508,8 @@ private fun DetailTabContent(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .padding(10.dp),
+                            .clickable { selectedSubtaskId = subtask.id }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (subtask.isCancelled) {
@@ -484,7 +517,7 @@ private fun DetailTabContent(
                                 onClick = {
                                     viewModel.toggleSubtask(task.id, subtask.id, false)
                                 },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Remove,
@@ -502,78 +535,92 @@ private fun DetailTabContent(
                                 colors = CheckboxDefaults.colors(checkedColor = StatusDone)
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             Text(
                                 text = subtask.title,
-                                fontSize = 13.sp,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 textDecoration = if (subtask.isCompleted || subtask.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
-                                color = if (subtask.isCompleted || subtask.isCancelled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                color = if (subtask.isCompleted || subtask.isCancelled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2
                             )
-                            if (!subtask.isSkippable) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Surface(
-                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(4.dp)
+                            val hasBadges = !subtask.isSkippable || subtask.isCancelled || subtask.description.isNotBlank() || !subtask.dueDate.isNullOrBlank()
+                            if (hasBadges) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.subtask_mandatory),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
+                                    if (!subtask.isSkippable) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.subtask_mandatory),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                    if (subtask.isCancelled) {
+                                        Surface(
+                                            color = Color(0xFFF97316).copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.subtask_skipped),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFFEA580C),
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                    if (subtask.description.isNotBlank()) {
+                                        Surface(
+                                            color = BrandPrimary.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Description,
+                                                    contentDescription = null,
+                                                    tint = BrandPrimary,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.subtask_has_notes),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = BrandPrimary
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!subtask.dueDate.isNullOrBlank()) {
+                                        Text(
+                                            text = subtask.dueDate.take(10),
+                                            fontSize = 10.sp,
+                                            color = BrandPrimary
+                                        )
+                                    }
                                 }
                             }
-                            if (subtask.isCancelled) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Surface(
-                                    color = Color(0xFFF97316).copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(4.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.subtask_skipped),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFEA580C),
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                            if (subtask.description.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = subtask.description,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                    maxLines = 2
-                                )
-                            }
-                            if (!subtask.dueDate.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = subtask.dueDate,
-                                    fontSize = 10.sp,
-                                    color = BrandPrimary
-                                )
-                            }
                         }
-                        IconButton(
-                            onClick = { editingSubtask = subtask },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.edit),
-                                tint = BrandPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
                         if (subtask.isCancelled || subtask.isSkippable) {
                             IconButton(
                                 onClick = { viewModel.toggleSubtaskCancelled(task.id, subtask.id, subtask.isCancelled) },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
                                     if (subtask.isCancelled) Icons.Default.Undo else Icons.Default.Remove,
@@ -582,19 +629,13 @@ private fun DetailTabContent(
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
                         }
-                        IconButton(
-                            onClick = { viewModel.deleteSubtask(task.id, subtask.id) },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.DeleteOutline,
-                                contentDescription = stringResource(R.string.delete_subtask),
-                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = stringResource(R.string.subtask_detail_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -622,22 +663,12 @@ private fun DetailTabContent(
         }
     }
 
-    editingSubtask?.let { st ->
-        EditSubtaskDialog(
-            subtask = st,
-            taskDueDate = task.dueDate,
-            onDismiss = { editingSubtask = null },
-            onSave = { updatedTitle, updatedDesc, updatedDueDate, updatedIsSkippable ->
-                viewModel.updateSubtask(
-                    taskId = task.id,
-                    subtaskId = st.id,
-                    title = updatedTitle,
-                    description = updatedDesc,
-                    dueDate = updatedDueDate,
-                    isSkippable = updatedIsSkippable
-                )
-                editingSubtask = null
-            }
+    selectedSubtaskId?.let { stId ->
+        SubtaskDetailBottomSheet(
+            task = task,
+            initialSubtaskId = stId,
+            viewModel = viewModel,
+            onDismiss = { selectedSubtaskId = null }
         )
     }
 
@@ -868,14 +899,11 @@ fun EditTaskDialog(
                     singleLine = true
                 )
 
-                OutlinedTextField(
+                FlexMarkdownEditor(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text(stringResource(R.string.task_desc_label)) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 5
+                    label = stringResource(R.string.task_desc_label),
+                    minLines = 4
                 )
 
                 Text(stringResource(R.string.status_header), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)

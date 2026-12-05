@@ -164,7 +164,7 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 				"type": "object",
 				"properties": map[string]interface{}{
 					"title":   map[string]interface{}{"type": "string", "description": "Idea title"},
-					"content": map[string]interface{}{"type": "string", "description": "Markdown content or details"},
+					"content": map[string]interface{}{"type": "string", "description": "Markdown or plain text content (use real newlines for line breaks)"},
 					"tags":    map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "Tags (e.g. bug, feature, explore)"},
 					"color":   map[string]interface{}{"type": "string", "description": "Card color label (default, blue, purple, green, amber, rose)"},
 				},
@@ -213,7 +213,7 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 				"type": "object",
 				"properties": map[string]interface{}{
 					"title":               map[string]interface{}{"type": "string", "description": "Task title"},
-					"description":         map[string]interface{}{"type": "string", "description": "Detailed description or markdown"},
+					"description":         map[string]interface{}{"type": "string", "description": "Detailed description in Markdown or plain text (use real newlines for line breaks)"},
 					"status":              map[string]interface{}{"type": "string", "enum": []string{"backlog", "todo", "in_progress", "review", "done"}, "description": "Initial status"},
 					"priority":            map[string]interface{}{"type": "string", "enum": []string{"low", "medium", "high", "urgent"}, "description": "Priority level"},
 					"due_date":            map[string]interface{}{"type": "string", "description": "Due date/deadline ISO-8601 string (e.g. '2026-10-15T18:00:00Z' or '2026-10-15')"},
@@ -323,7 +323,7 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 				"properties": map[string]interface{}{
 					"task_id":     map[string]interface{}{"type": "number", "description": "Parent Task ID"},
 					"title":       map[string]interface{}{"type": "string", "description": "Subtask title"},
-					"description": map[string]interface{}{"type": "string", "description": "Optional notes or details for the subtask"},
+					"description": map[string]interface{}{"type": "string", "description": "Optional notes or details in Markdown or plain text (use real newlines for line breaks)"},
 					"due_date":    map[string]interface{}{"type": "string", "description": "Optional deadline (ISO-8601 string, e.g. '2026-10-15T18:00:00Z')"},
 				},
 				"required": []string{"task_id", "title"},
@@ -425,7 +425,8 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 	switch name {
 	case "create_idea_note":
 		title, _ := args["title"].(string)
-		content, _ := args["content"].(string)
+		rawContent, _ := args["content"].(string)
+		content := normalizeFlexText(rawContent)
 		color, _ := args["color"].(string)
 		tags := parseStringSlice(args["tags"])
 
@@ -511,7 +512,8 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 
 	case "create_task":
 		title, _ := args["title"].(string)
-		desc, _ := args["description"].(string)
+		rawDesc, _ := args["description"].(string)
+		desc := normalizeFlexText(rawDesc)
 		status, _ := args["status"].(string)
 		priority, _ := args["priority"].(string)
 		isFocus, _ := args["is_focus"].(bool)
@@ -543,7 +545,7 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 						if strings.TrimSpace(title) != "" {
 							subtaskItems = append(subtaskItems, task.CreateTaskSubtaskItem{
 								Title:       strings.TrimSpace(title),
-								Description: strings.TrimSpace(desc),
+								Description: strings.TrimSpace(normalizeFlexText(desc)),
 								DueDate:     ddPtr,
 							})
 						}
@@ -656,7 +658,8 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 				if strings.TrimSpace(d) == "" {
 					clearDesc = true
 				} else {
-					descPtr = &d
+					normalized := normalizeFlexText(d)
+					descPtr = &normalized
 				}
 			}
 		}
@@ -798,7 +801,8 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 
 	case "log_task_progress":
 		taskID := int64(parseInt(args["task_id"], 0))
-		progressNote, _ := args["progress_note"].(string)
+		rawProgressNote, _ := args["progress_note"].(string)
+		progressNote := normalizeFlexText(rawProgressNote)
 		var statusPtr *string
 		if st, ok := args["status"].(string); ok && st != "" {
 			statusPtr = &st
@@ -840,7 +844,8 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 	case "create_subtask":
 		taskID := int64(parseInt(args["task_id"], 0))
 		title, _ := args["title"].(string)
-		desc, _ := args["description"].(string)
+		rawDesc, _ := args["description"].(string)
+		desc := normalizeFlexText(rawDesc)
 		var dueTimePtr *time.Time
 		if dd, ok := args["due_date"].(string); ok && strings.TrimSpace(dd) != "" {
 			if t, err := parseDateTime(dd); err == nil {
@@ -878,7 +883,8 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 				if strings.TrimSpace(str) == "" {
 					clearDesc = true
 				} else {
-					descPtr = &str
+					normalized := normalizeFlexText(str)
+					descPtr = &normalized
 				}
 			}
 		}

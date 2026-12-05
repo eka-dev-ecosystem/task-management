@@ -141,6 +141,7 @@ public struct NoteListView: View {
     @Bindable var viewModel: NoteViewModel
 
     @State private var showCreateSheet = false
+    @State private var noteToView: Note? = nil
     @State private var noteToEdit: Note? = nil
     @State private var noteToDelete: Note? = nil
     @State private var showDeleteConfirm = false
@@ -292,6 +293,9 @@ public struct NoteListView: View {
                             ForEach(viewModel.filteredNotes) { note in
                                 NoteCardRow(
                                     note: note,
+                                    onTap: {
+                                        noteToView = note
+                                    },
                                     onTogglePin: {
                                         viewModel.togglePin(note: note)
                                     },
@@ -331,6 +335,31 @@ public struct NoteListView: View {
             }
             .sheet(isPresented: $showCreateSheet) {
                 CreateNoteSheet(viewModel: viewModel)
+            }
+            .sheet(item: $noteToView) { note in
+                NoteDetailSheet(
+                    note: note,
+                    viewModel: viewModel,
+                    onEdit: {
+                        noteToView = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            noteToEdit = note
+                        }
+                    },
+                    onConvert: {
+                        noteToView = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            noteToConvert = note
+                        }
+                    },
+                    onDelete: {
+                        noteToView = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            noteToDelete = note
+                            showDeleteConfirm = true
+                        }
+                    }
+                )
             }
             .sheet(item: $noteToEdit) { note in
                 EditNoteSheet(note: note, viewModel: viewModel)
@@ -408,6 +437,7 @@ struct FilterPill: View {
 // MARK: - Note Card Row
 struct NoteCardRow: View {
     let note: Note
+    let onTap: () -> Void
     let onTogglePin: () -> Void
     let onEdit: () -> Void
     let onConvert: () -> Void
@@ -416,27 +446,33 @@ struct NoteCardRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        if note.isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(AppColors.primary)
+                Button(action: onTap) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            if note.isPinned {
+                                Image(systemName: "pin.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(AppColors.primary)
+                            }
+                            Text(note.title)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.primary)
+                                .multilineTextAlignment(.leading)
                         }
-                        Text(note.title)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.primary)
-                    }
 
-                    // Type pill
-                    Text(note.type == "actionable" ? "ACTIONABLE" : "KNOWLEDGE")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(note.type == "actionable" ? AppColors.indigo : AppColors.violet)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background((note.type == "actionable" ? AppColors.indigo : AppColors.violet).opacity(0.12))
-                        .clipShape(Capsule())
+                        // Type pill
+                        Text(note.type == "actionable" ? "ACTIONABLE" : "KNOWLEDGE")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(note.type == "actionable" ? AppColors.indigo : AppColors.violet)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background((note.type == "actionable" ? AppColors.indigo : AppColors.violet).opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
 
                 Spacer()
 
@@ -450,10 +486,12 @@ struct NoteCardRow: View {
             }
 
             if !note.content.isEmpty {
-                Text(note.content)
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-                    .lineLimit(4)
+                Button(action: onTap) {
+                    FlexMarkdownView(content: note.content, compact: true, maxBlocks: 3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
 
             // Card Action Buttons
@@ -539,8 +577,8 @@ struct CreateNoteSheet: View {
                 }
 
                 Section(header: Text(L10n.Notes.fieldContent)) {
-                    TextEditor(text: $content)
-                        .frame(minHeight: 140)
+                    FlexMarkdownEditor(text: $content, placeholder: L10n.Notes.fieldContent, minHeight: 160)
+                        .padding(.vertical, 4)
                 }
             }
             .navigationTitle(L10n.Notes.newNote)
@@ -597,8 +635,8 @@ struct EditNoteSheet: View {
                 }
 
                 Section(header: Text(L10n.Notes.fieldContent)) {
-                    TextEditor(text: $content)
-                        .frame(minHeight: 140)
+                    FlexMarkdownEditor(text: $content, placeholder: L10n.Notes.fieldContent, minHeight: 160)
+                        .padding(.vertical, 4)
                 }
             }
             .navigationTitle(L10n.Notes.editNote)
@@ -618,6 +656,119 @@ struct EditNoteSheet: View {
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || isSubmitting)
                     .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Note Detail Sheet (Full Flex Markdown Reader)
+struct NoteDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let note: Note
+    @Bindable var viewModel: NoteViewModel
+    let onEdit: () -> Void
+    let onConvert: () -> Void
+    let onDelete: () -> Void
+
+    private var liveNote: Note {
+        viewModel.notes.first(where: { $0.id == note.id }) ?? note
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text(liveNote.type == "actionable" ? "ACTIONABLE" : "KNOWLEDGE")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(liveNote.type == "actionable" ? AppColors.indigo : AppColors.violet)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background((liveNote.type == "actionable" ? AppColors.indigo : AppColors.violet).opacity(0.12))
+                                .clipShape(Capsule())
+
+                            if liveNote.isPinned {
+                                Label(L10n.Notes.pin, systemImage: "pin.fill")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(AppColors.primary)
+                            }
+                        }
+
+                        Text(liveNote.title)
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(.primary)
+
+                        if let tags = liveNote.tags, !tags.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(tags, id: \.self) { tag in
+                                        Text("#\(tag)")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(AppColors.primary.opacity(0.1))
+                                            .foregroundColor(AppColors.primary)
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !liveNote.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        FlexMarkdownView(content: liveNote.content)
+                            .padding(14)
+                            .background(Color(.secondarySystemGroupedBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+
+                    if liveNote.type == "actionable" {
+                        Button(action: onConvert) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.right.circle.fill")
+                                Text(L10n.Notes.convertToTask)
+                            }
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(AppColors.primary.opacity(0.12))
+                            .foregroundColor(AppColors.primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(L10n.Notes.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(action: onEdit) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "pencil")
+                            Text(L10n.Tasks.edit)
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(AppColors.primary)
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    HStack(spacing: 12) {
+                        Button(action: { viewModel.togglePin(note: liveNote) }) {
+                            Image(systemName: liveNote.isPinned ? "pin.slash.fill" : "pin")
+                                .foregroundColor(liveNote.isPinned ? AppColors.primary : .secondary)
+                        }
+                        Button(role: .destructive, action: onDelete) {
+                            Image(systemName: "trash")
+                                .foregroundColor(AppColors.priorityUrgent)
+                        }
+                        Button(L10n.General.close) { dismiss() }
+                            .font(.system(size: 14, weight: .semibold))
+                    }
                 }
             }
         }

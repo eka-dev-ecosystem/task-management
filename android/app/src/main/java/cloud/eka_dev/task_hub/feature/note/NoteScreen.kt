@@ -1,12 +1,16 @@
 package cloud.eka_dev.task_hub.feature.note
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -166,6 +170,7 @@ class NoteViewModel(private val apiClient: ApiClient) : ViewModel() {
 fun NoteScreen(viewModel: NoteViewModel) {
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var noteToView by remember { mutableStateOf<Note?>(null) }
     var noteToEdit by remember { mutableStateOf<Note?>(null) }
     var noteToDelete by remember { mutableStateOf<Note?>(null) }
     var noteToConvert by remember { mutableStateOf<Note?>(null) }
@@ -321,7 +326,9 @@ fun NoteScreen(viewModel: NoteViewModel) {
                     ) {
                         items(sortedNotes, key = { it.id }) { note ->
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { noteToView = note },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -384,11 +391,10 @@ fun NoteScreen(viewModel: NoteViewModel) {
 
                                     if (note.content.isNotBlank()) {
                                         Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = note.content,
-                                            fontSize = 14.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 4
+                                        FlexMarkdownView(
+                                            content = note.content,
+                                            compact = true,
+                                            maxBlocks = 3
                                         )
                                     }
 
@@ -439,130 +445,258 @@ fun NoteScreen(viewModel: NoteViewModel) {
         }
     }
 
-    // Dialog Create Note
+    // Note Detail BottomSheet (Full Flex Markdown Reader)
+    noteToView?.let { note ->
+        val liveNote = uiState.notes.find { it.id == note.id } ?: note
+        ModalBottomSheet(
+            onDismissRequest = { noteToView = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = if (liveNote.type == "actionable") Color(0xFF6366F1).copy(alpha = 0.15f) else Color(0xFF8B5CF6).copy(alpha = 0.15f),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = if (liveNote.type == "actionable") "ACTIONABLE" else "KNOWLEDGE",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (liveNote.type == "actionable") Color(0xFF6366F1) else Color(0xFF8B5CF6),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { viewModel.togglePin(liveNote) }) {
+                            Icon(
+                                if (liveNote.isPinned) Icons.Default.PushPin else Icons.Default.OutlinedFlag,
+                                contentDescription = "Pin",
+                                tint = if (liveNote.isPinned) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            noteToView = null
+                            noteToEdit = liveNote
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit), tint = BrandPrimary)
+                        }
+                        IconButton(onClick = {
+                            noteToView = null
+                            noteToDelete = liveNote
+                        }) {
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = liveNote.title,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    if (liveNote.content.isNotBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        ) {
+                            FlexMarkdownView(
+                                content = liveNote.content,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+
+                    if (liveNote.type == "actionable") {
+                        FilledTonalButton(
+                            onClick = {
+                                noteToView = null
+                                noteToConvert = liveNote
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.convert_to_task), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Create Note BottomSheet (Flex Markdown Editor)
     if (showAddDialog) {
         var title by remember { mutableStateOf("") }
         var content by remember { mutableStateOf("") }
         var type by remember { mutableStateOf("actionable") }
         var isPinned by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showAddDialog = false },
-            title = { Text(stringResource(R.string.create_note_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text(stringResource(R.string.note_title_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(stringResource(R.string.create_note_title), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(stringResource(R.string.note_title_label)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+
+                Text(stringResource(R.string.note_type_label), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = type == "actionable",
+                        onClick = { type = "actionable" },
+                        label = { Text(stringResource(R.string.note_type_actionable)) }
                     )
-
-                    Text(stringResource(R.string.note_type_label), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = type == "actionable",
-                            onClick = { type = "actionable" },
-                            label = { Text(stringResource(R.string.note_type_actionable)) }
-                        )
-                        FilterChip(
-                            selected = type == "knowledge",
-                            onClick = { type = "knowledge" },
-                            label = { Text(stringResource(R.string.note_type_knowledge)) }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(stringResource(R.string.pin_to_top), fontSize = 13.sp)
-                        Switch(checked = isPinned, onCheckedChange = { isPinned = it })
-                    }
-
-                    OutlinedTextField(
-                        value = content,
-                        onValueChange = { content = it },
-                        label = { Text(stringResource(R.string.note_content_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 4
+                    FilterChip(
+                        selected = type == "knowledge",
+                        onClick = { type = "knowledge" },
+                        label = { Text(stringResource(R.string.note_type_knowledge)) }
                     )
                 }
-            },
-            confirmButton = {
-                AppButton(
-                    text = stringResource(R.string.save),
-                    enabled = title.isNotBlank(),
-                    onClick = {
-                        viewModel.createNote(title.trim(), content.trim(), type, isPinned)
-                        showAddDialog = false
-                    }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(stringResource(R.string.pin_to_top), fontSize = 13.sp)
+                    Switch(checked = isPinned, onCheckedChange = { isPinned = it })
+                }
+
+                FlexMarkdownEditor(
+                    value = content,
+                    onValueChange = { content = it },
+                    label = stringResource(R.string.note_content_label),
+                    minLines = 5
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.cancel)) }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.cancel)) }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    AppButton(
+                        text = stringResource(R.string.save),
+                        enabled = title.isNotBlank(),
+                        onClick = {
+                            viewModel.createNote(title.trim(), content.trim(), type, isPinned)
+                            showAddDialog = false
+                        }
+                    )
+                }
             }
-        )
+        }
     }
 
-    // Dialog Edit Note
+    // Edit Note BottomSheet (Flex Markdown Editor)
     noteToEdit?.let { note ->
-        var editTitle by remember { mutableStateOf(note.title) }
-        var editContent by remember { mutableStateOf(note.content) }
-        var editType by remember { mutableStateOf(note.type) }
+        var editTitle by remember(note.id) { mutableStateOf(note.title) }
+        var editContent by remember(note.id) { mutableStateOf(note.content) }
+        var editType by remember(note.id) { mutableStateOf(note.type) }
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { noteToEdit = null },
-            title = { Text(stringResource(R.string.edit_note_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = editTitle,
-                        onValueChange = { editTitle = it },
-                        label = { Text(stringResource(R.string.note_title_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(stringResource(R.string.edit_note_title), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+
+                OutlinedTextField(
+                    value = editTitle,
+                    onValueChange = { editTitle = it },
+                    label = { Text(stringResource(R.string.note_title_label)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+
+                Text(stringResource(R.string.note_type_label), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = editType == "actionable",
+                        onClick = { editType = "actionable" },
+                        label = { Text(stringResource(R.string.note_type_actionable)) }
                     )
-
-                    Text(stringResource(R.string.note_type_label), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = editType == "actionable",
-                            onClick = { editType = "actionable" },
-                            label = { Text(stringResource(R.string.note_type_actionable)) }
-                        )
-                        FilterChip(
-                            selected = editType == "knowledge",
-                            onClick = { editType = "knowledge" },
-                            label = { Text(stringResource(R.string.note_type_knowledge)) }
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = editContent,
-                        onValueChange = { editContent = it },
-                        label = { Text(stringResource(R.string.note_content_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 4
+                    FilterChip(
+                        selected = editType == "knowledge",
+                        onClick = { editType = "knowledge" },
+                        label = { Text(stringResource(R.string.note_type_knowledge)) }
                     )
                 }
-            },
-            confirmButton = {
-                AppButton(
-                    text = stringResource(R.string.save),
-                    enabled = editTitle.isNotBlank(),
-                    onClick = {
-                        viewModel.updateNote(note.id, editTitle.trim(), editContent.trim(), editType)
-                        noteToEdit = null
-                    }
+
+                FlexMarkdownEditor(
+                    value = editContent,
+                    onValueChange = { editContent = it },
+                    label = stringResource(R.string.note_content_label),
+                    minLines = 6
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { noteToEdit = null }) { Text(stringResource(R.string.cancel)) }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { noteToEdit = null }) { Text(stringResource(R.string.cancel)) }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    AppButton(
+                        text = stringResource(R.string.save),
+                        enabled = editTitle.isNotBlank(),
+                        onClick = {
+                            viewModel.updateNote(note.id, editTitle.trim(), editContent.trim(), editType)
+                            noteToEdit = null
+                        }
+                    )
+                }
             }
-        )
+        }
     }
 
     // Confirm Delete Dialog

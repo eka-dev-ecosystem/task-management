@@ -16,5 +16,23 @@ export const common = {
   search: 'Search',
   clear: 'Clear',
   today: 'Today',
-  tomorrow: 'Tomorrow'
+  tomorrow: 'Tomorrow',
+  copy: 'Copy',
+  markdown: {
+    write: 'Write',
+    preview: 'Preview',
+    edit: 'Edit',
+    doneEditing: 'Done',
+    emptyPreview: 'Nothing to preview yet.',
+    clickToAdd: 'Click to add details...',
+    bold: 'Bold (Ctrl+B)',
+    italic: 'Italic (Ctrl+I)',
+    heading: 'Heading',
+    bulletList: 'Bullet list',
+    numberedList: 'Numbered list',
+    inlineCode: 'Inline code (Ctrl+E)',
+    codeBlock: 'Code block',
+    link: 'Insert link',
+    formatHint: 'Supports Markdown & plain text'
+  }
 }

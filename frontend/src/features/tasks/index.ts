@@ -1,3 +1,4 @@
+export * from './SubtaskDetailPanel'
 export * from './TaskActivityTimeline'
 export * from './TaskBoardView'
 export * from './TaskDetailModal'

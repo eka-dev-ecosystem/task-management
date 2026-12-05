@@ -16,5 +16,23 @@ export const common = {
   search: 'Cari',
   clear: 'Hapus',
   today: 'Hari Ini',
-  tomorrow: 'Besok'
+  tomorrow: 'Besok',
+  copy: 'Salin',
+  markdown: {
+    write: 'Tulis',
+    preview: 'Pratinjau',
+    edit: 'Ubah',
+    doneEditing: 'Selesai',
+    emptyPreview: 'Belum ada isi untuk dipratinjau.',
+    clickToAdd: 'Klik untuk menambahkan detail...',
+    bold: 'Tebal (Ctrl+B)',
+    italic: 'Miring (Ctrl+I)',
+    heading: 'Judul Bagian',
+    bulletList: 'Daftar Poin',
+    numberedList: 'Daftar Bernomor',
+    inlineCode: 'Kode Sebaris (Ctrl+E)',
+    codeBlock: 'Blok Kode',
+    link: 'Sisipkan Tautan',
+    formatHint: 'Mendukung Markdown & teks biasa'
+  }
 }

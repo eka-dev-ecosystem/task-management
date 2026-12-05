@@ -24,6 +24,8 @@
 		B1865589A46D9C79AD9A5811 /* TaskManagement/Core/Models/Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B333900B01AC551774C3B528 /* TaskManagement/Core/Models/Models.swift */; };
 		B540B26D6DA5170CE0488443 /* TaskManagement/Core/Network/SSEClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E7717D2FB69CCCEBE2BADE /* TaskManagement/Core/Network/SSEClient.swift */; };
 		C545EBEC9823415F2A5D82A8 /* TaskManagement/Features/Task/TaskDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F4F50122E1528AE74D806D /* TaskManagement/Features/Task/TaskDetailSheet.swift */; };
+		F1E2A3B4C5D60718293A4B01 /* TaskManagement/Core/DesignSystem/FlexMarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2A3B4C5D60718293A4B02 /* TaskManagement/Core/DesignSystem/FlexMarkdownView.swift */; };
+		F1E2A3B4C5D60718293A4B03 /* TaskManagement/Features/Task/SubtaskDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2A3B4C5D60718293A4B04 /* TaskManagement/Features/Task/SubtaskDetailView.swift */; };
 		CBD9DAE4F0BC2EE4A9446086 /* TaskManagement/Features/Task/TaskViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5406E3780D4D69BC8DE1AF6 /* TaskManagement/Features/Task/TaskViewModel.swift */; };
 		D2540DDE129E9C0DBECA8D8B /* TaskManagement/Core/DesignSystem/Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 872A024F9D6FECF71AFADA06 /* TaskManagement/Core/DesignSystem/Theme.swift */; };
 		D4465954470C86E8B605DD1B /* TaskManagement/Features/Auth/AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 994B197DBDDB3ACC03129A74 /* TaskManagement/Features/Auth/AuthView.swift */; };
@@ -121,6 +123,8 @@
 /* Begin PBXFileReference section */
 		03E7717D2FB69CCCEBE2BADE /* TaskManagement/Core/Network/SSEClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagement/Core/Network/SSEClient.swift; sourceTree = "<group>"; };
 		12F4F50122E1528AE74D806D /* TaskManagement/Features/Task/TaskDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagement/Features/Task/TaskDetailSheet.swift; sourceTree = "<group>"; };
+		F1E2A3B4C5D60718293A4B02 /* TaskManagement/Core/DesignSystem/FlexMarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagement/Core/DesignSystem/FlexMarkdownView.swift; sourceTree = "<group>"; };
+		F1E2A3B4C5D60718293A4B04 /* TaskManagement/Features/Task/SubtaskDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagement/Features/Task/SubtaskDetailView.swift; sourceTree = "<group>"; };
 		2FC46F07B554A2D92069E721 /* TaskManagement/Core/Config/AppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagement/Core/Config/AppConfig.swift; sourceTree = "<group>"; };
 		3BF1EF28A3057A17EB955052 /* TaskManagement/Features/Project/ProjectListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagement/Features/Project/ProjectListView.swift; sourceTree = "<group>"; };
 		5DD760D112150DABFD231E73 /* TaskManagement/Core/Security/KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagement/Core/Security/KeychainManager.swift; sourceTree = "<group>"; };
@@ -216,6 +220,8 @@
 				WS0102030405060708090001 /* TaskManagement/Features/Profile/WidgetSettingsView.swift */,
 				C87A59A2BEBD351712627D39 /* TaskManagement/Features/Task/TaskListView.swift */,
 				12F4F50122E1528AE74D806D /* TaskManagement/Features/Task/TaskDetailSheet.swift */,
+				F1E2A3B4C5D60718293A4B02 /* TaskManagement/Core/DesignSystem/FlexMarkdownView.swift */,
+				F1E2A3B4C5D60718293A4B04 /* TaskManagement/Features/Task/SubtaskDetailView.swift */,
 				B5406E3780D4D69BC8DE1AF6 /* TaskManagement/Features/Task/TaskViewModel.swift */,
 				E9DFCD922BDDF3E839E72F63 /* TaskManagement/TaskManagementApp.swift */,
 				A6CDDC706174452C338C472C /* TaskManagement/Resources/Localizable.xcstrings */,
@@ -383,6 +389,8 @@
 				WS0102030405060708090002 /* TaskManagement/Features/Profile/WidgetSettingsView.swift in Sources */,
 				9272ACA4FBD5E2DCEEE1B76B /* TaskManagement/Features/Task/TaskListView.swift in Sources */,
 				C545EBEC9823415F2A5D82A8 /* TaskManagement/Features/Task/TaskDetailSheet.swift in Sources */,
+				F1E2A3B4C5D60718293A4B01 /* TaskManagement/Core/DesignSystem/FlexMarkdownView.swift in Sources */,
+				F1E2A3B4C5D60718293A4B03 /* TaskManagement/Features/Task/SubtaskDetailView.swift in Sources */,
 				CBD9DAE4F0BC2EE4A9446086 /* TaskManagement/Features/Task/TaskViewModel.swift in Sources */,
 				9179CC5DC9DB4AA927B1C295 /* TaskManagement/TaskManagementApp.swift in Sources */,
 				BB0102030405060708090012 /* TaskManagement/Core/Notification/PushNotificationManager.swift in Sources */,

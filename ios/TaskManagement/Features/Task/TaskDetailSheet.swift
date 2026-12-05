@@ -10,6 +10,8 @@ public struct TaskDetailSheet: View {
     @State private var isPostingNote = false
     @State private var showEditSheet = false
     @State private var showDeleteTaskConfirm = false
+    @State private var selectedSubtaskId: Int64? = nil
+    @State private var isDescriptionExpanded = false
 
     private var currentTask: TaskItem {
         viewModel.tasks.first(where: { $0.id == task.id }) ?? task
@@ -90,13 +92,6 @@ public struct TaskDetailSheet: View {
                         .background(AppColors.primary.opacity(0.08))
                         .foregroundColor(AppColors.primary)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-
-                    if !currentTask.description.isEmpty {
-                        Text(currentTask.description)
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
-                            .lineLimit(3)
                     }
                 }
                 .padding(16)
@@ -181,6 +176,9 @@ public struct TaskDetailSheet: View {
             .sheet(isPresented: $showEditSheet) {
                 EditTaskSheet(task: currentTask, viewModel: viewModel)
             }
+            .navigationDestination(item: $selectedSubtaskId) { subtaskId in
+                SubtaskDetailView(taskId: currentTask.id, subtaskId: subtaskId, viewModel: viewModel)
+            }
             .task {
                 await viewModel.loadActivities(for: task.id)
             }
@@ -228,6 +226,40 @@ public struct TaskDetailSheet: View {
                                 .buttonStyle(.plain)
                             }
                         }
+                    }
+                }
+
+                // Task Description Card (Flex Markdown Full-Read)
+                if !currentTask.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let isLongDesc = currentTask.description.count > 280 || currentTask.description.components(separatedBy: "\n").count > 5
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(L10n.Tasks.descriptionHeader)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            if isLongDesc {
+                                Button(action: {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        isDescriptionExpanded.toggle()
+                                    }
+                                }) {
+                                    Text(isDescriptionExpanded ? L10n.Tasks.showLess : L10n.Tasks.showMore)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(AppColors.primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        FlexMarkdownView(
+                            content: currentTask.description,
+                            compact: false,
+                            maxBlocks: (isLongDesc && !isDescriptionExpanded) ? 4 : nil
+                        )
+                        .padding(14)
+                        .background(Color(.secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }
 
@@ -293,24 +325,15 @@ public struct TaskDetailSheet: View {
                             ForEach(subtasks) { subtask in
                                 SubtaskItemRowView(
                                     subtask: subtask,
-                                    parentDueDate: currentTask.dueDate,
                                     isRecurring: currentTask.isRecurring == true,
+                                    onOpenDetail: {
+                                        selectedSubtaskId = subtask.id
+                                    },
                                     onToggle: { isCompleted in
                                         viewModel.toggleSubtask(taskId: currentTask.id, subtaskId: subtask.id, currentCompleted: !isCompleted)
                                     },
                                     onToggleCancel: {
                                         viewModel.toggleSubtaskCancelled(taskId: currentTask.id, subtaskId: subtask.id, currentCancelled: subtask.isCancelled)
-                                    },
-                                    onUpdate: { title, description, dueDate, clearDueDate, isSkippable in
-                                        await viewModel.updateSubtask(
-                                            taskId: currentTask.id,
-                                            subtaskId: subtask.id,
-                                            title: title,
-                                            description: description,
-                                            dueDate: dueDate,
-                                            clearDueDate: clearDueDate,
-                                            isSkippable: isSkippable
-                                        )
                                     },
                                     onDelete: {
                                         _ = await viewModel.deleteSubtask(taskId: currentTask.id, subtaskId: subtask.id)
@@ -624,6 +647,7 @@ public struct EditTaskSheet: View {
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String? = nil
     @State private var showDeleteConfirm: Bool = false
+    @State private var selectedSubtaskId: Int64? = nil
 
     private var currentTask: TaskItem {
         viewModel.tasks.first(where: { $0.id == task.id }) ?? task
@@ -690,9 +714,12 @@ public struct EditTaskSheet: View {
                 Section(header: Text(L10n.Tasks.sectionInfo)) {
                     TextField(L10n.Tasks.fieldTitle, text: $title)
                         .font(.system(size: 15))
-                    TextField(L10n.Tasks.fieldDescription, text: $description, axis: .vertical)
-                        .font(.system(size: 14))
-                        .lineLimit(3...5)
+                    FlexMarkdownEditor(
+                        text: $description,
+                        placeholder: L10n.Tasks.fieldDescription,
+                        minHeight: 150
+                    )
+                    .padding(.vertical, 4)
                 }
 
                 Section(header: Text(L10n.Tasks.sectionStatusPriority)) {
@@ -772,24 +799,15 @@ public struct EditTaskSheet: View {
                         ForEach(subtasks) { subtask in
                             SubtaskItemRowView(
                                 subtask: subtask,
-                                parentDueDate: task.dueDate,
                                 isRecurring: isRecurring,
+                                onOpenDetail: {
+                                    selectedSubtaskId = subtask.id
+                                },
                                 onToggle: { isCompleted in
                                     viewModel.toggleSubtask(taskId: task.id, subtaskId: subtask.id, currentCompleted: !isCompleted)
                                 },
                                 onToggleCancel: {
                                     viewModel.toggleSubtaskCancelled(taskId: task.id, subtaskId: subtask.id, currentCancelled: subtask.isCancelled)
-                                },
-                                onUpdate: { title, description, dueDate, clearDueDate, isSkippable in
-                                    await viewModel.updateSubtask(
-                                        taskId: task.id,
-                                        subtaskId: subtask.id,
-                                        title: title,
-                                        description: description,
-                                        dueDate: dueDate,
-                                        clearDueDate: clearDueDate,
-                                        isSkippable: isSkippable
-                                    )
                                 },
                                 onDelete: {
                                     _ = await viewModel.deleteSubtask(taskId: task.id, subtaskId: subtask.id)
@@ -866,6 +884,9 @@ public struct EditTaskSheet: View {
             }
             .navigationTitle(L10n.Tasks.editTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $selectedSubtaskId) { subtaskId in
+                SubtaskDetailView(taskId: task.id, subtaskId: subtaskId, viewModel: viewModel)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.General.cancel) { dismiss() }
@@ -945,155 +966,39 @@ public struct EditTaskSheet: View {
     }
 }
 
-// MARK: - Subtask Item Row View (Preview badges, Expandable inline editor, Delete confirm)
+// MARK: - Subtask Item Row View (Compact Scannable Row -> Opens Dedicated SubtaskDetailView)
 public struct SubtaskItemRowView: View {
     let subtask: Subtask
-    let parentDueDate: String?
     var isRecurring: Bool = false
+    let onOpenDetail: () -> Void
     let onToggle: (Bool) -> Void
     let onToggleCancel: () -> Void
-    let onUpdate: (String, String?, String?, Bool, Bool) async -> Bool
     let onDelete: () async -> Void
 
-    @State private var isExpanded: Bool = false
-    @State private var editTitle: String
-    @State private var editDescription: String
-    @State private var hasDueDate: Bool
-    @State private var editDueDate: Date
-    @State private var editIsSkippable: Bool
-    @State private var isSaving: Bool = false
     @State private var showDeleteConfirm: Bool = false
-    @State private var validationError: String? = nil
 
     public init(
         subtask: Subtask,
-        parentDueDate: String? = nil,
         isRecurring: Bool = false,
+        onOpenDetail: @escaping () -> Void,
         onToggle: @escaping (Bool) -> Void,
         onToggleCancel: @escaping () -> Void,
-        onUpdate: @escaping (String, String?, String?, Bool, Bool) async -> Bool,
         onDelete: @escaping () async -> Void
     ) {
         self.subtask = subtask
-        self.parentDueDate = parentDueDate
         self.isRecurring = isRecurring
+        self.onOpenDetail = onOpenDetail
         self.onToggle = onToggle
         self.onToggleCancel = onToggleCancel
-        self.onUpdate = onUpdate
         self.onDelete = onDelete
-
-        _editTitle = State(initialValue: subtask.title)
-        _editDescription = State(initialValue: subtask.description ?? "")
-        _editIsSkippable = State(initialValue: subtask.isSkippable)
-
-        if let dueStr = subtask.dueDate, let parsed = DateTimeHelper.parseISO8601(dueStr) {
-            _hasDueDate = State(initialValue: true)
-            _editDueDate = State(initialValue: parsed)
-        } else {
-            _hasDueDate = State(initialValue: false)
-            _editDueDate = State(initialValue: Date().addingTimeInterval(3600 * 4))
-        }
-    }
-
-    private var parentParsedDueDate: Date? {
-        guard let parent = parentDueDate, !parent.isEmpty else { return nil }
-        return DateTimeHelper.parseISO8601(parent)
-    }
-
-    private var isExceedingParentDueDate: Bool {
-        guard !isRecurring, hasDueDate, let parent = parentParsedDueDate else { return false }
-        return editDueDate > parent
-    }
-
-    private var canSave: Bool {
-        let trimmed = editTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !trimmed.isEmpty && !isExceedingParentDueDate && !isSaving
-    }
-
-    private func handleSave() {
-        let trimmedTitle = editTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTitle.isEmpty else { return }
-        if isExceedingParentDueDate {
-            validationError = L10n.Tasks.subtaskDueDateExceeds
-            return
-        }
-
-        let trimmedDesc = editDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        let descParam: String? = trimmedDesc.isEmpty ? "" : trimmedDesc
-
-        let dueParam: String?
-        let clearDue: Bool
-        if !isRecurring && hasDueDate {
-            dueParam = DateTimeHelper.toISOString(editDueDate)
-            clearDue = false
-        } else {
-            dueParam = nil
-            clearDue = (subtask.dueDate != nil && !subtask.dueDate!.isEmpty)
-        }
-
-        isSaving = true
-        validationError = nil
-
-        Task {
-            let success = await onUpdate(trimmedTitle, descParam, dueParam, clearDue, editIsSkippable)
-            await MainActor.run {
-                isSaving = false
-                if success {
-                    isExpanded = false
-                } else {
-                    validationError = L10n.Tasks.updateSubtaskFailed
-                }
-            }
-        }
-    }
-
-    private func handleCancel() {
-        editTitle = subtask.title
-        editDescription = subtask.description ?? ""
-        editIsSkippable = subtask.isSkippable
-        if let dueStr = subtask.dueDate, let parsed = DateTimeHelper.parseISO8601(dueStr) {
-            hasDueDate = true
-            editDueDate = parsed
-        } else {
-            hasDueDate = false
-            editDueDate = Date().addingTimeInterval(3600 * 4)
-        }
-        validationError = nil
-        withAnimation(.easeInOut(duration: 0.2)) {
-            isExpanded = false
-        }
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            summaryRow
-            if isExpanded {
-                Divider()
-                    .padding(.horizontal, 10)
-                inlineEditor
-            }
-        }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isExpanded ? AppColors.primary.opacity(0.4) : Color.secondary.opacity(0.12), lineWidth: 1)
-        )
-        .confirmationDialog(L10n.Tasks.deleteSubtaskConfirm, isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button(L10n.General.delete, role: .destructive) {
-                Task {
-                    await onDelete()
-                }
-            }
-            Button(L10n.General.cancel, role: .cancel) {}
-        }
-    }
-
-    @ViewBuilder
-    private var summaryRow: some View {
         HStack(spacing: 10) {
             Button(action: {
+                #if canImport(UIKit)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                #endif
                 if subtask.isCancelled {
                     onToggle(true)
                 } else {
@@ -1106,45 +1011,33 @@ public struct SubtaskItemRowView: View {
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(subtask.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .strikethrough(subtask.isCompleted || subtask.isCancelled)
-                    .foregroundColor((subtask.isCompleted || subtask.isCancelled) ? .secondary : .primary)
-                    .lineLimit(2)
+            Button(action: onOpenDetail) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(subtask.title)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .strikethrough(subtask.isCompleted || subtask.isCancelled)
+                            .foregroundColor((subtask.isCompleted || subtask.isCancelled) ? .secondary : .primary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
 
-                if !isExpanded {
-                    badgesRow
-                }
-            }
-
-            Spacer()
-
-            Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    if !isExpanded {
-                        editTitle = subtask.title
-                        editDescription = subtask.description ?? ""
-                        if let dueStr = subtask.dueDate, let parsed = DateTimeHelper.parseISO8601(dueStr) {
-                            hasDueDate = true
-                            editDueDate = parsed
-                        } else {
-                            hasDueDate = false
-                        }
+                        badgesRow
                     }
-                    isExpanded.toggle()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color.secondary.opacity(0.55))
                 }
-            }) {
-                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(isExpanded ? AppColors.primary : Color.secondary.opacity(0.7))
-                    .frame(width: 26, height: 26)
-                    .background(isExpanded ? AppColors.primary.opacity(0.1) : Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             Menu {
+                Button(action: onOpenDetail) {
+                    Label(L10n.Tasks.subtaskDetailTitle, systemImage: "doc.text.magnifyingglass")
+                }
+
                 if subtask.isCancelled || subtask.isSkippable {
                     Button {
                         onToggleCancel()
@@ -1156,6 +1049,8 @@ public struct SubtaskItemRowView: View {
                     }
                 }
 
+                Divider()
+
                 Button(role: .destructive) {
                     showDeleteConfirm = true
                 } label: {
@@ -1165,16 +1060,30 @@ public struct SubtaskItemRowView: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(Color.secondary.opacity(0.7))
-                    .frame(width: 26, height: 26)
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
         }
-        .padding(10)
+        .padding(11)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+        )
+        .confirmationDialog(L10n.Tasks.deleteSubtaskConfirm, isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button(L10n.General.delete, role: .destructive) {
+                Task {
+                    await onDelete()
+                }
+            }
+            Button(L10n.General.cancel, role: .cancel) {}
+        }
     }
 
     @ViewBuilder
     private var badgesRow: some View {
-        let hasDesc = (subtask.description != nil && !subtask.description!.isEmpty)
+        let hasDesc = (subtask.description != nil && !subtask.description!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let hasDue = !isRecurring && (subtask.dueDate != nil && !subtask.dueDate!.isEmpty)
         if !subtask.isSkippable || subtask.isCancelled || hasDesc || hasDue {
             HStack(spacing: 6) {
@@ -1187,8 +1096,8 @@ public struct SubtaskItemRowView: View {
                     }
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color.red.opacity(0.12))
-                    .foregroundColor(.red)
+                    .background(AppColors.priorityUrgent.opacity(0.12))
+                    .foregroundColor(AppColors.priorityUrgent)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
 
@@ -1201,23 +1110,22 @@ public struct SubtaskItemRowView: View {
                     }
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color.orange.opacity(0.12))
-                    .foregroundColor(.orange)
+                    .background(AppColors.priorityHigh.opacity(0.12))
+                    .foregroundColor(AppColors.priorityHigh)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
 
-                if let desc = subtask.description, !desc.isEmpty {
+                if hasDesc {
                     HStack(spacing: 3) {
-                        Image(systemName: "text.alignleft")
+                        Image(systemName: "doc.text")
                             .font(.system(size: 8))
-                        Text(desc)
-                            .font(.system(size: 10))
-                            .lineLimit(1)
+                        Text(L10n.Tasks.subtaskAddDetails)
+                            .font(.system(size: 10, weight: .medium))
                     }
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color.secondary.opacity(0.12))
-                    .foregroundColor(.secondary)
+                    .background(AppColors.primary.opacity(0.1))
+                    .foregroundColor(AppColors.primary)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
 
@@ -1235,140 +1143,6 @@ public struct SubtaskItemRowView: View {
                     .clipShape(Capsule())
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private var inlineEditor: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.Tasks.subtaskTitlePlaceholder)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
-                TextField(L10n.Tasks.subtaskTitlePlaceholder, text: $editTitle)
-                    .font(.system(size: 13))
-                    .textFieldStyle(.plain)
-                    .padding(8)
-                    .background(Color(.tertiarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.Tasks.subtaskDetails)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
-                TextField(L10n.Tasks.subtaskDescriptionPlaceholder, text: $editDescription, axis: .vertical)
-                    .font(.system(size: 12))
-                    .textFieldStyle(.plain)
-                    .lineLimit(2...4)
-                    .padding(8)
-                    .background(Color(.tertiarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-
-            Toggle(isOn: $editIsSkippable) {
-                Label(L10n.Tasks.subtaskSkippable, systemImage: editIsSkippable ? "checkmark.circle" : "lock.fill")
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .tint(AppColors.primary)
-
-            if !isRecurring {
-                dueDatePicker
-            }
-
-            if let err = validationError {
-                Text(err)
-                    .font(.system(size: 11))
-                    .foregroundColor(AppColors.priorityUrgent)
-            }
-
-            editorButtons
-        }
-        .padding(10)
-    }
-
-    @ViewBuilder
-    private var dueDatePicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: $hasDueDate.animation()) {
-                Label(L10n.Tasks.subtaskDueDate, systemImage: "calendar")
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .tint(AppColors.primary)
-
-            if hasDueDate {
-                DatePicker(
-                    "",
-                    selection: $editDueDate,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
-                .datePickerStyle(.compact)
-                .labelsHidden()
-
-                if isExceedingParentDueDate {
-                    HStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10))
-                        Text(L10n.Tasks.subtaskDueDateExceeds)
-                            .font(.system(size: 10))
-                    }
-                    .foregroundColor(AppColors.priorityUrgent)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var editorButtons: some View {
-        HStack(spacing: 8) {
-            if subtask.isCancelled || subtask.isSkippable {
-                Button(action: {
-                    onToggleCancel()
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: subtask.isCancelled ? "arrow.uturn.backward" : "slash.circle")
-                            .font(.system(size: 10, weight: .bold))
-                        Text(subtask.isCancelled ? L10n.Tasks.unskipSubtask : L10n.Tasks.skipSubtask)
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(subtask.isCancelled ? AppColors.primary : .orange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background((subtask.isCancelled ? AppColors.primary : Color.orange).opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-            }
-
-            Spacer()
-            Button(action: handleCancel) {
-                Text(L10n.General.cancel)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-            .buttonStyle(.plain)
-
-            Button(action: handleSave) {
-                HStack(spacing: 4) {
-                    if isSaving {
-                        ProgressView()
-                            .scaleEffect(0.7)
-                    }
-                    Text(L10n.General.save)
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(canSave ? AppColors.primary : Color.secondary.opacity(0.3))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSave || isSaving)
         }
     }
 }

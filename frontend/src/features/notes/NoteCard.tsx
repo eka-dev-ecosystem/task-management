@@ -1,5 +1,6 @@
 import React from 'react'
 
+import { FlexMarkdownView } from '@/components'
 import { useTranslation } from '@/i18n'
 import type { Note } from '@/types'
 
@@ -77,12 +78,9 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
         {/* Content Snippet */}
         {note.content && (
-          <p
-            onClick={() => onEdit(note)}
-            className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-3 whitespace-pre-wrap line-clamp-5 cursor-pointer"
-          >
-            {note.content}
-          </p>
+          <div onClick={() => onEdit(note)} className="mb-3 cursor-pointer">
+            <FlexMarkdownView content={note.content} compact maxLines={5} />
+          </div>
         )}
 
         {/* Tags */}
