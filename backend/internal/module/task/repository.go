@@ -26,6 +26,7 @@ type Repository interface {
 	CreateSubtask(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, req CreateSubtaskRequest) (*SubtaskResponse, error)
 	UpdateSubtask(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, subtaskID int64, req UpdateSubtaskRequest) (*SubtaskResponse, error)
 	DeleteSubtask(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, subtaskID int64) error
+	ReorderSubtasks(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, subtaskIDs []int64) ([]SubtaskResponse, error)
 	CountSubtasks(ctx context.Context, tx *sqlx.Tx, taskID int64) (total int, completed int, cancelled int, err error)
 
 	CreateActivity(ctx context.Context, tx *sqlx.Tx, taskID int64, userID string, activityType string, description string, changes []byte) (*TaskActivityResponse, error)
@@ -908,6 +909,57 @@ func (r *repository) DeleteSubtask(ctx context.Context, tx *sqlx.Tx, userID stri
 		return fmt.Errorf("failed to delete subtask: %w", err)
 	}
 	return nil
+}
+
+func (r *repository) ReorderSubtasks(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, subtaskIDs []int64) ([]SubtaskResponse, error) {
+	if tx == nil {
+		return nil, errors.New("transaction is required")
+	}
+	task, err := r.FindByID(ctx, tx, userID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if task == nil {
+		return nil, errors.New("task not found or unauthorized")
+	}
+
+	existing := task.Subtasks
+	existingMap := make(map[int64]bool, len(existing))
+	for _, st := range existing {
+		existingMap[st.ID] = true
+	}
+
+	orderedIDs := make([]int64, 0, len(existing))
+	seen := make(map[int64]bool, len(subtaskIDs))
+	for _, id := range subtaskIDs {
+		if !existingMap[id] {
+			return nil, fmt.Errorf("subtask %d does not belong to task %d", id, taskID)
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("duplicate subtask id %d", id)
+		}
+		seen[id] = true
+		orderedIDs = append(orderedIDs, id)
+	}
+
+	// Preserve any omitted existing subtasks at the tail in their existing order
+	for _, st := range existing {
+		if !seen[st.ID] {
+			orderedIDs = append(orderedIDs, st.ID)
+		}
+	}
+
+	for idx, id := range orderedIDs {
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE subtasks SET order_index = $1, updated_at = NOW() WHERE id = $2 AND task_id = $3`,
+			idx, id, taskID,
+		); err != nil {
+			return nil, fmt.Errorf("failed to update subtask order: %w", err)
+		}
+	}
+
+	return r.fetchSubtasks(ctx, tx, taskID)
 }
 
 func (r *repository) CountSubtasks(ctx context.Context, tx *sqlx.Tx, taskID int64) (int, int, int, error) {

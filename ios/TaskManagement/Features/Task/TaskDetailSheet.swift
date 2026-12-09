@@ -12,6 +12,7 @@ public struct TaskDetailSheet: View {
     @State private var showDeleteTaskConfirm = false
     @State private var selectedSubtaskId: Int64? = nil
     @State private var isDescriptionExpanded = false
+    @State private var showReorderSheet = false
 
     private var currentTask: TaskItem {
         viewModel.tasks.first(where: { $0.id == task.id }) ?? task
@@ -176,6 +177,13 @@ public struct TaskDetailSheet: View {
             .sheet(isPresented: $showEditSheet) {
                 EditTaskSheet(task: currentTask, viewModel: viewModel)
             }
+            .sheet(isPresented: $showReorderSheet) {
+                SubtaskReorderSheet(
+                    taskId: currentTask.id,
+                    subtasks: currentTask.subtasks ?? [],
+                    viewModel: viewModel
+                )
+            }
             .navigationDestination(item: $selectedSubtaskId) { subtaskId in
                 SubtaskDetailView(taskId: currentTask.id, subtaskId: subtaskId, viewModel: viewModel)
             }
@@ -304,6 +312,22 @@ public struct TaskDetailSheet: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(.secondary)
                         Spacer()
+                        if (currentTask.subtasks?.count ?? 0) > 1 {
+                            Button(action: { showReorderSheet = true }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.up.arrow.down")
+                                        .font(.system(size: 10, weight: .semibold))
+                                    Text(L10n.Tasks.reorderSubtasks)
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .foregroundColor(AppColors.primary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(AppColors.primary.opacity(0.1))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
                         Text("\(currentTask.progressPercent ?? 0)%")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(AppColors.primary)
@@ -322,10 +346,22 @@ public struct TaskDetailSheet: View {
 
                     if let subtasks = currentTask.subtasks, !subtasks.isEmpty {
                         VStack(spacing: 8) {
-                            ForEach(subtasks) { subtask in
+                            ForEach(Array(subtasks.enumerated()), id: \.element.id) { idx, subtask in
                                 SubtaskItemRowView(
                                     subtask: subtask,
                                     isRecurring: currentTask.isRecurring == true,
+                                    canMoveUp: idx > 0,
+                                    canMoveDown: idx < subtasks.count - 1,
+                                    onMoveUp: {
+                                        var ids = subtasks.map { $0.id }
+                                        ids.swapAt(idx, idx - 1)
+                                        Task { _ = await viewModel.reorderSubtasks(taskId: currentTask.id, subtaskIds: ids) }
+                                    },
+                                    onMoveDown: {
+                                        var ids = subtasks.map { $0.id }
+                                        ids.swapAt(idx, idx + 1)
+                                        Task { _ = await viewModel.reorderSubtasks(taskId: currentTask.id, subtaskIds: ids) }
+                                    },
                                     onOpenDetail: {
                                         selectedSubtaskId = subtask.id
                                     },
@@ -970,6 +1006,10 @@ public struct EditTaskSheet: View {
 public struct SubtaskItemRowView: View {
     let subtask: Subtask
     var isRecurring: Bool = false
+    var canMoveUp: Bool = false
+    var canMoveDown: Bool = false
+    var onMoveUp: (() -> Void)? = nil
+    var onMoveDown: (() -> Void)? = nil
     let onOpenDetail: () -> Void
     let onToggle: (Bool) -> Void
     let onToggleCancel: () -> Void
@@ -980,6 +1020,10 @@ public struct SubtaskItemRowView: View {
     public init(
         subtask: Subtask,
         isRecurring: Bool = false,
+        canMoveUp: Bool = false,
+        canMoveDown: Bool = false,
+        onMoveUp: (() -> Void)? = nil,
+        onMoveDown: (() -> Void)? = nil,
         onOpenDetail: @escaping () -> Void,
         onToggle: @escaping (Bool) -> Void,
         onToggleCancel: @escaping () -> Void,
@@ -987,6 +1031,10 @@ public struct SubtaskItemRowView: View {
     ) {
         self.subtask = subtask
         self.isRecurring = isRecurring
+        self.canMoveUp = canMoveUp
+        self.canMoveDown = canMoveDown
+        self.onMoveUp = onMoveUp
+        self.onMoveDown = onMoveDown
         self.onOpenDetail = onOpenDetail
         self.onToggle = onToggle
         self.onToggleCancel = onToggleCancel
@@ -1036,6 +1084,18 @@ public struct SubtaskItemRowView: View {
             Menu {
                 Button(action: onOpenDetail) {
                     Label(L10n.Tasks.subtaskDetailTitle, systemImage: "doc.text.magnifyingglass")
+                }
+
+                if canMoveUp, let moveUp = onMoveUp {
+                    Button(action: moveUp) {
+                        Label(L10n.Tasks.moveUp, systemImage: "arrow.up")
+                    }
+                }
+
+                if canMoveDown, let moveDown = onMoveDown {
+                    Button(action: moveDown) {
+                        Label(L10n.Tasks.moveDown, systemImage: "arrow.down")
+                    }
                 }
 
                 if subtask.isCancelled || subtask.isSkippable {
@@ -1352,6 +1412,93 @@ public struct AddSubtaskSectionView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.secondary.opacity(0.1), lineWidth: 1)
         )
+    }
+}
+
+// MARK: - Native Drag-and-Drop Subtask Reorder Sheet (.onMove)
+struct SubtaskReorderSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let taskId: Int64
+    @Bindable var viewModel: TaskViewModel
+
+    @State private var items: [Subtask]
+    @State private var isSaving: Bool = false
+
+    init(taskId: Int64, subtasks: [Subtask], viewModel: TaskViewModel) {
+        self.taskId = taskId
+        self.viewModel = viewModel
+        self._items = State(initialValue: subtasks)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(footer: Text(L10n.Tasks.reorderHint)) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, st in
+                        HStack(spacing: 10) {
+                            Text("\(idx + 1)")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(AppColors.primary)
+                                .frame(width: 22, height: 22)
+                                .background(AppColors.primary.opacity(0.12))
+                                .clipShape(Circle())
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(st.title)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .strikethrough(st.isCompleted || st.isCancelled)
+                                    .foregroundColor((st.isCompleted || st.isCancelled) ? .secondary : .primary)
+                                    .lineLimit(2)
+
+                                if !st.isSkippable {
+                                    Text(L10n.Tasks.subtaskMandatory)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundColor(AppColors.priorityUrgent)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .onMove { indices, newOffset in
+                        items.move(fromOffsets: indices, toOffset: newOffset)
+                    }
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle(L10n.Tasks.reorderSubtasksTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.General.cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action: handleSave) {
+                        if isSaving {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Text(L10n.General.save)
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(isSaving)
+                }
+            }
+        }
+    }
+
+    private func handleSave() {
+        isSaving = true
+        let orderedIds = items.map { $0.id }
+        Task {
+            let ok = await viewModel.reorderSubtasks(taskId: taskId, subtaskIds: orderedIds)
+            await MainActor.run {
+                isSaving = false
+                if ok {
+                    dismiss()
+                }
+            }
+        }
     }
 }
 

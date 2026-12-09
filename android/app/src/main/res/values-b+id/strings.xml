@@ -95,6 +95,11 @@
     <string name="markdown_copied">Tersalin</string>
     <string name="markdown_empty_preview">Belum ada isi untuk dipratinjau.</string>
     <string name="markdown_format_hint">Mendukung Markdown &amp; teks biasa</string>
+    <string name="reorder_subtasks">Urutkan</string>
+    <string name="reorder_done">Selesai</string>
+    <string name="reorder_hint">Seret ikon garis atau gunakan panah untuk mengatur urutan subtask.</string>
+    <string name="move_up">Pindah ke atas</string>
+    <string name="move_down">Pindah ke bawah</string>
     <string name="tab_details_subtasks">Detail &amp; Subtask</string>
     <string name="tab_activity_logs">Riwayat Log</string>
     <string name="activity_logs_title">Riwayat Aktivitas</string>

@@ -620,6 +620,11 @@ public actor APIClient {
         let _: EmptyResponse = try await request(endpoint: "tasks/\(taskId)/subtasks/\(subtaskId)", method: "DELETE")
     }
 
+    public func reorderSubtasks(taskId: Int64, subtaskIds: [Int64]) async throws -> [Subtask] {
+        let body = try encoder.encode(ReorderSubtasksRequest(subtaskIds: subtaskIds))
+        return try await request(endpoint: "tasks/\(taskId)/subtasks/reorder", method: "PUT", body: body)
+    }
+
     public func getWidgetBundle() async throws -> WidgetBundleResponse {
         return try await request(endpoint: "tasks/widgets/bundle")
     }

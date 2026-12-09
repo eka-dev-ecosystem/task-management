@@ -491,6 +491,71 @@ class TaskViewModel(private val apiClient: ApiClient) : ViewModel() {
         }
     }
 
+    fun reorderSubtasks(taskId: Long, subtaskIds: List<Long>) {
+        if (subtaskIds.isEmpty()) return
+
+        val prevTasks = _uiState.value.tasks
+        val prevSelected = _uiState.value.selectedTask
+
+        fun applyReorder(list: List<Subtask>): List<Subtask> {
+            val byId = list.associateBy { it.id }
+            val ordered = mutableListOf<Subtask>()
+            val seen = mutableSetOf<Long>()
+            for (id in subtaskIds) {
+                val st = byId[id]
+                if (st != null && seen.add(id)) {
+                    ordered.add(st.copy(orderIndex = ordered.size))
+                }
+            }
+            for (st in list) {
+                if (seen.add(st.id)) {
+                    ordered.add(st.copy(orderIndex = ordered.size))
+                }
+            }
+            return ordered
+        }
+
+        // Optimistic UI update
+        val updatedTasks = prevTasks.map { t ->
+            if (t.id == taskId) t.copy(subtasks = applyReorder(t.subtasks)) else t
+        }
+        val updatedSelected = if (prevSelected != null && prevSelected.id == taskId) {
+            prevSelected.copy(subtasks = applyReorder(prevSelected.subtasks))
+        } else {
+            prevSelected
+        }
+        _uiState.value = _uiState.value.copy(tasks = updatedTasks, selectedTask = updatedSelected)
+
+        viewModelScope.launch {
+            try {
+                val res = apiClient.apiService.reorderSubtasks(taskId, ReorderSubtasksRequest(subtaskIds))
+                if (res.success && res.data != null) {
+                    val serverSubtasks = res.data
+                    _uiState.value = _uiState.value.copy(
+                        tasks = _uiState.value.tasks.map { t ->
+                            if (t.id == taskId) t.copy(subtasks = serverSubtasks) else t
+                        },
+                        selectedTask = _uiState.value.selectedTask?.let { sel ->
+                            if (sel.id == taskId) sel.copy(subtasks = serverSubtasks) else sel
+                        }
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        tasks = prevTasks,
+                        selectedTask = prevSelected,
+                        error = res.message
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    tasks = prevTasks,
+                    selectedTask = prevSelected,
+                    error = e.localizedMessage
+                )
+            }
+        }
+    }
+
     fun toggleSubtask(taskId: Long, subtaskId: Long, currentCompleted: Boolean) {
         viewModelScope.launch {
             try {

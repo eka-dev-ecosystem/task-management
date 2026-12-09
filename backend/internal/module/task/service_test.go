@@ -37,10 +37,11 @@ type mockRepository struct {
 	logProgressFunc func(ctx context.Context, userID string, id int64, req LogProgressRequest) (*TaskResponse, error)
 	toggleFocusFunc func(ctx context.Context, userID string, id int64) (*TaskResponse, error)
 
-	createSubtaskFunc func(ctx context.Context, userID string, taskID int64, req CreateSubtaskRequest) (*SubtaskResponse, error)
-	updateSubtaskFunc func(ctx context.Context, userID string, taskID int64, subtaskID int64, req UpdateSubtaskRequest) (*SubtaskResponse, error)
-	deleteSubtaskFunc func(ctx context.Context, userID string, taskID int64, subtaskID int64) error
-	countSubtasksFunc func(ctx context.Context, taskID int64) (int, int, int, error)
+	createSubtaskFunc   func(ctx context.Context, userID string, taskID int64, req CreateSubtaskRequest) (*SubtaskResponse, error)
+	updateSubtaskFunc   func(ctx context.Context, userID string, taskID int64, subtaskID int64, req UpdateSubtaskRequest) (*SubtaskResponse, error)
+	deleteSubtaskFunc   func(ctx context.Context, userID string, taskID int64, subtaskID int64) error
+	reorderSubtasksFunc func(ctx context.Context, userID string, taskID int64, subtaskIDs []int64) ([]SubtaskResponse, error)
+	countSubtasksFunc   func(ctx context.Context, taskID int64) (int, int, int, error)
 
 	findByIDSystemFunc     func(ctx context.Context, id int64) (*TaskResponse, string, string, int, bool, error)
 	markDueWarningSentFunc func(ctx context.Context, id int64) error
@@ -169,6 +170,13 @@ func (m *mockRepository) DeleteSubtask(ctx context.Context, tx *sqlx.Tx, userID 
 		return m.deleteSubtaskFunc(ctx, userID, taskID, subtaskID)
 	}
 	return nil
+}
+
+func (m *mockRepository) ReorderSubtasks(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, subtaskIDs []int64) ([]SubtaskResponse, error) {
+	if m.reorderSubtasksFunc != nil {
+		return m.reorderSubtasksFunc(ctx, userID, taskID, subtaskIDs)
+	}
+	return []SubtaskResponse{}, nil
 }
 
 func (m *mockRepository) CountSubtasks(ctx context.Context, tx *sqlx.Tx, taskID int64) (int, int, int, error) {
@@ -2621,6 +2629,104 @@ func TestTaskService_Subtask_SkippableEnforcement(t *testing.T) {
 		})
 		if err == nil {
 			t.Fatal("expected error when setting is_skippable=false on cancelled subtask, got nil")
+		}
+	})
+}
+
+func TestTaskService_ReorderSubtasks(t *testing.T) {
+	ctx := context.Background()
+	testUserID := "user-123"
+	taskID := int64(50)
+
+	existingTask := &TaskResponse{
+		ID:     taskID,
+		UserID: testUserID,
+		Title:  "QA Checklist",
+		Subtasks: []SubtaskResponse{
+			{ID: 101, TaskID: taskID, Title: "Step 1", OrderIndex: 0},
+			{ID: 102, TaskID: taskID, Title: "Step 2", OrderIndex: 1},
+			{ID: 103, TaskID: taskID, Title: "Step 3", OrderIndex: 2},
+		},
+	}
+
+	t.Run("successfully reorders subtasks and records activity", func(t *testing.T) {
+		var capturedIDs []int64
+		activityLogged := false
+		mockRepo := &mockRepository{
+			findByIDFunc: func(ctx context.Context, userID string, id int64) (*TaskResponse, error) {
+				return existingTask, nil
+			},
+			reorderSubtasksFunc: func(ctx context.Context, userID string, tid int64, ids []int64) ([]SubtaskResponse, error) {
+				capturedIDs = ids
+				return []SubtaskResponse{
+					{ID: 103, TaskID: tid, Title: "Step 3", OrderIndex: 0},
+					{ID: 101, TaskID: tid, Title: "Step 1", OrderIndex: 1},
+					{ID: 102, TaskID: tid, Title: "Step 2", OrderIndex: 2},
+				}, nil
+			},
+			createActivityFunc: func(ctx context.Context, tid int64, userID string, activityType string, description string, changes []byte) (*TaskActivityResponse, error) {
+				activityLogged = true
+				return &TaskActivityResponse{ID: 1}, nil
+			},
+		}
+
+		svc := NewService(mockRepo, &mockTransactor{})
+		res, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{
+			SubtaskIDs: []int64{103, 101, 102},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(res) != 3 || res[0].ID != 103 || res[1].ID != 101 || res[2].ID != 102 {
+			t.Fatalf("unexpected reorder result: %+v", res)
+		}
+		if len(capturedIDs) != 3 || capturedIDs[0] != 103 {
+			t.Fatalf("expected repo to receive [103 101 102], got %+v", capturedIDs)
+		}
+		if !activityLogged {
+			t.Fatal("expected reorder activity to be logged")
+		}
+	})
+
+	t.Run("rejects empty subtask_ids", func(t *testing.T) {
+		svc := NewService(&mockRepository{}, &mockTransactor{})
+		_, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{SubtaskIDs: []int64{}})
+		if err == nil {
+			t.Fatal("expected error for empty subtask_ids")
+		}
+	})
+
+	t.Run("rejects duplicate subtask_ids", func(t *testing.T) {
+		svc := NewService(&mockRepository{}, &mockTransactor{})
+		_, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{SubtaskIDs: []int64{101, 101}})
+		if err == nil {
+			t.Fatal("expected error for duplicate subtask_ids")
+		}
+	})
+
+	t.Run("rejects subtask ID not belonging to task", func(t *testing.T) {
+		mockRepo := &mockRepository{
+			findByIDFunc: func(ctx context.Context, userID string, id int64) (*TaskResponse, error) {
+				return existingTask, nil
+			},
+		}
+		svc := NewService(mockRepo, &mockTransactor{})
+		_, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{SubtaskIDs: []int64{101, 999}})
+		if err == nil {
+			t.Fatal("expected error for foreign subtask ID 999")
+		}
+	})
+
+	t.Run("returns error when task not found", func(t *testing.T) {
+		mockRepo := &mockRepository{
+			findByIDFunc: func(ctx context.Context, userID string, id int64) (*TaskResponse, error) {
+				return nil, nil
+			},
+		}
+		svc := NewService(mockRepo, &mockTransactor{})
+		_, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{SubtaskIDs: []int64{101}})
+		if err == nil {
+			t.Fatal("expected TaskNotFound error")
 		}
 	})
 }

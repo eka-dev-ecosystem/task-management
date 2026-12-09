@@ -347,6 +347,11 @@ func (c *CreateSubtaskRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// ReorderSubtasksRequest payload for batch-reordering subtasks within a task.
+type ReorderSubtasksRequest struct {
+	SubtaskIDs []int64 `json:"subtask_ids" validate:"required,min=1,dive,gt=0"`
+}
+
 // UpdateSubtaskRequest payload for modifying a subtask checklist item.
 type UpdateSubtaskRequest struct {
 	Title            *string    `json:"title"`

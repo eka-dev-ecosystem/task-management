@@ -121,6 +121,12 @@ public enum L10n {
         public static var descriptionHeader: String { "tasks.descriptionHeader".localized }
         public static var showMore: String { "tasks.showMore".localized }
         public static var showLess: String { "tasks.showLess".localized }
+        public static var reorderSubtasks: String { "tasks.reorderSubtasks".localized }
+        public static var reorderSubtasksTitle: String { "tasks.reorderSubtasksTitle".localized }
+        public static var reorderHint: String { "tasks.reorderHint".localized }
+        public static var moveUp: String { "tasks.moveUp".localized }
+        public static var moveDown: String { "tasks.moveDown".localized }
+        public static var reorderDone: String { "tasks.reorderDone".localized }
         public static var sectionTags: String { "tasks.sectionTags".localized }
         public static var tagsPlaceholder: String { "tasks.tagsPlaceholder".localized }
         public static var statusHeader: String { "tasks.statusHeader".localized }

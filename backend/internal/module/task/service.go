@@ -30,6 +30,7 @@ type Service interface {
 	CreateSubtask(ctx context.Context, userID string, taskID int64, req CreateSubtaskRequest) (*SubtaskResponse, error)
 	UpdateSubtask(ctx context.Context, userID string, taskID int64, subtaskID int64, req UpdateSubtaskRequest) (*SubtaskResponse, error)
 	DeleteSubtask(ctx context.Context, userID string, taskID int64, subtaskID int64) error
+	ReorderSubtasks(ctx context.Context, userID string, taskID int64, req ReorderSubtasksRequest) ([]SubtaskResponse, error)
 
 	GetActivities(ctx context.Context, userID string, taskID int64) ([]TaskActivityResponse, error)
 	CreateActivity(ctx context.Context, userID string, taskID int64, req CreateTaskActivityRequest) (*TaskActivityResponse, error)
@@ -867,6 +868,77 @@ func (s *service) DeleteSubtask(ctx context.Context, userID string, taskID int64
 		s.broadcastWidgetSyncPush(userID, taskID, "task:updated")
 	}
 	return err
+}
+
+func (s *service) ReorderSubtasks(ctx context.Context, userID string, taskID int64, req ReorderSubtasksRequest) ([]SubtaskResponse, error) {
+	if len(req.SubtaskIDs) == 0 {
+		return nil, errors.BadRequest("subtask_ids must not be empty")
+	}
+
+	seen := make(map[int64]bool, len(req.SubtaskIDs))
+	for _, id := range req.SubtaskIDs {
+		if id <= 0 {
+			return nil, errors.BadRequest("subtask_ids must contain positive integers")
+		}
+		if seen[id] {
+			return nil, errors.BadRequest("subtask_ids must not contain duplicate IDs")
+		}
+		seen[id] = true
+	}
+
+	var reordered []SubtaskResponse
+	err := s.db.WithTransactionCtx(ctx, func(tx *sqlx.Tx) error {
+		ctx := database.ContextWithTx(ctx, tx)
+		entity, err := s.repo.FindByID(ctx, tx, userID, taskID)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			return errors.TaskNotFound()
+		}
+
+		existingSet := make(map[int64]bool, len(entity.Subtasks))
+		for _, st := range entity.Subtasks {
+			existingSet[st.ID] = true
+		}
+		for _, id := range req.SubtaskIDs {
+			if !existingSet[id] {
+				return errors.BadRequest(fmt.Sprintf("subtask %d does not belong to task %d", id, taskID))
+			}
+		}
+
+		res, err := s.repo.ReorderSubtasks(ctx, tx, userID, taskID, req.SubtaskIDs)
+		if err != nil {
+			return err
+		}
+		reordered = res
+
+		changesJSON, _ := json.Marshal(map[string]any{"subtask_ids": req.SubtaskIDs})
+		if _, err := s.repo.CreateActivity(ctx, tx, taskID, userID, "task_updated", "Reordered subtasks", changesJSON); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err == nil {
+		if s.hub != nil {
+			s.hub.Broadcast(&realtime.Message{
+				Type:   "task:updated",
+				UserID: userID,
+				Data: map[string]any{
+					"task_id": taskID,
+				},
+			})
+			s.hub.Broadcast(&realtime.Message{
+				Type:   "task:activity_created",
+				UserID: userID,
+				Data: map[string]any{
+					"task_id": taskID,
+				},
+			})
+		}
+		s.broadcastWidgetSyncPush(userID, taskID, "task:updated")
+	}
+	return reordered, err
 }
 
 func (s *service) GetActivities(ctx context.Context, userID string, taskID int64) ([]TaskActivityResponse, error) {

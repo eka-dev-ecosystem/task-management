@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -219,7 +223,12 @@ private fun DetailTabContent(
     var subtaskDueDateTime by remember { mutableStateOf("17:00") }
     var selectedSubtaskId by remember { mutableStateOf<Long?>(null) }
     var isDescriptionExpanded by remember { mutableStateOf(false) }
+    var isReorderingSubtasks by remember { mutableStateOf(false) }
+    var localSubtasks by remember(task.id, task.subtasks) { mutableStateOf(task.subtasks) }
+    var draggingSubtaskId by remember { mutableStateOf<Long?>(null) }
+    var dragDeltaY by remember { mutableFloatStateOf(0f) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    val rowSwapThresholdPx = with(LocalDensity.current) { 52.dp.toPx() }
 
     val fullSubtaskDueDate = if (hasSubtaskDueDate && subtaskDueDateDate.isNotBlank()) "${subtaskDueDateDate}T${subtaskDueDateTime}:00Z" else null
     val isSubtaskExceeding = task.dueDate != null && fullSubtaskDueDate != null && fullSubtaskDueDate > task.dueDate
@@ -336,12 +345,49 @@ private fun DetailTabContent(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(
-                    "${task.progressPercent}%",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = BrandPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (task.subtasks.size > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isReorderingSubtasks) BrandPrimary else BrandPrimary.copy(alpha = 0.12f),
+                            modifier = Modifier.clickable {
+                                isReorderingSubtasks = !isReorderingSubtasks
+                                if (!isReorderingSubtasks) {
+                                    draggingSubtaskId = null
+                                    dragDeltaY = 0f
+                                }
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isReorderingSubtasks) Icons.Default.Check else Icons.Default.SwapVert,
+                                    contentDescription = null,
+                                    tint = if (isReorderingSubtasks) Color.White else BrandPrimary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = stringResource(if (isReorderingSubtasks) R.string.reorder_done else R.string.reorder_subtasks),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isReorderingSubtasks) Color.White else BrandPrimary
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "${task.progressPercent}%",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandPrimary
+                    )
+                }
             }
 
             LinearProgressIndicator(
@@ -499,8 +545,149 @@ private fun DetailTabContent(
             }
         }
 
-        // Subtask Checklist Items (Compact Scannable Rows -> Opens Dedicated SubtaskDetailBottomSheet)
-        if (task.subtasks.isNotEmpty()) {
+        // Subtask Checklist Items (Normal Mode -> SubtaskDetailBottomSheet; Reorder Mode -> Drag Handle + Up/Down)
+        if (localSubtasks.isNotEmpty()) {
+            if (isReorderingSubtasks) {
+                Text(
+                    text = stringResource(R.string.reorder_hint),
+                    fontSize = 11.sp,
+                    color = BrandPrimary
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    localSubtasks.forEachIndexed { idx, subtask ->
+                        val isDragging = draggingSubtaskId == subtask.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    if (isDragging) {
+                                        translationY = dragDeltaY
+                                        scaleX = 1.02f
+                                        scaleY = 1.02f
+                                    }
+                                }
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isDragging) BrandPrimary.copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DragHandle,
+                                contentDescription = stringResource(R.string.reorder_subtasks),
+                                tint = if (isDragging) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .padding(4.dp)
+                                    .pointerInput(subtask.id) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                draggingSubtaskId = subtask.id
+                                                dragDeltaY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragDeltaY += dragAmount.y
+                                                val currentIdx = localSubtasks.indexOfFirst { it.id == subtask.id }
+                                                if (currentIdx != -1) {
+                                                    if (dragDeltaY > rowSwapThresholdPx && currentIdx < localSubtasks.lastIndex) {
+                                                        val mutable = localSubtasks.toMutableList()
+                                                        val item = mutable.removeAt(currentIdx)
+                                                        mutable.add(currentIdx + 1, item)
+                                                        localSubtasks = mutable
+                                                        dragDeltaY -= rowSwapThresholdPx
+                                                    } else if (dragDeltaY < -rowSwapThresholdPx && currentIdx > 0) {
+                                                        val mutable = localSubtasks.toMutableList()
+                                                        val item = mutable.removeAt(currentIdx)
+                                                        mutable.add(currentIdx - 1, item)
+                                                        localSubtasks = mutable
+                                                        dragDeltaY += rowSwapThresholdPx
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                draggingSubtaskId = null
+                                                dragDeltaY = 0f
+                                                viewModel.reorderSubtasks(task.id, localSubtasks.map { it.id })
+                                            },
+                                            onDragCancel = {
+                                                draggingSubtaskId = null
+                                                dragDeltaY = 0f
+                                                localSubtasks = task.subtasks
+                                            }
+                                        )
+                                    }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = BrandPrimary.copy(alpha = 0.14f),
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandPrimary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = subtask.title,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        val mutable = localSubtasks.toMutableList()
+                                        val item = mutable.removeAt(idx)
+                                        mutable.add(idx - 1, item)
+                                        localSubtasks = mutable
+                                        viewModel.reorderSubtasks(task.id, mutable.map { it.id })
+                                    }
+                                },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowUpward,
+                                    contentDescription = stringResource(R.string.move_up),
+                                    tint = if (idx > 0) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < localSubtasks.lastIndex) {
+                                        val mutable = localSubtasks.toMutableList()
+                                        val item = mutable.removeAt(idx)
+                                        mutable.add(idx + 1, item)
+                                        localSubtasks = mutable
+                                        viewModel.reorderSubtasks(task.id, mutable.map { it.id })
+                                    }
+                                },
+                                enabled = idx < localSubtasks.lastIndex,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowDownward,
+                                    contentDescription = stringResource(R.string.move_down),
+                                    tint = if (idx < localSubtasks.lastIndex) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 task.subtasks.forEach { subtask ->
                     Row(
@@ -638,6 +825,7 @@ private fun DetailTabContent(
                         )
                     }
                 }
+            }
             }
         } else {
             Text(

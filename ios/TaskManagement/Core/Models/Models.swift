@@ -142,7 +142,7 @@ public struct Subtask: Codable, Identifiable, Sendable, Equatable {
     public var isCompleted: Bool
     public var isCancelled: Bool
     public var isSkippable: Bool
-    public let orderIndex: Int
+    public var orderIndex: Int
     public let dueDate: String?
 
     public init(
@@ -746,6 +746,18 @@ public struct CreateSubtaskRequest: Codable {
         case title, description
         case dueDate = "due_date"
         case isSkippable = "is_skippable"
+    }
+}
+
+public struct ReorderSubtasksRequest: Codable {
+    public let subtaskIds: [Int64]
+
+    public init(subtaskIds: [Int64]) {
+        self.subtaskIds = subtaskIds
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case subtaskIds = "subtask_ids"
     }
 }
 

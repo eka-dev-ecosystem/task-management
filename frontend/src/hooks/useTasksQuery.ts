@@ -8,6 +8,7 @@ import { useTaskStore } from '@/stores'
 import type {
   CreateTaskPayload,
   LogProgressPayload,
+  Subtask,
   Task,
   TaskCursorResponse,
   TaskFilterParams,
@@ -853,6 +854,82 @@ export const useUpdateSubtask = () => {
     },
     onError: (err) => {
       toast.error(err)
+    }
+  })
+}
+
+export const useReorderSubtasks = () => {
+  const queryClient = useQueryClient()
+  const toast = useAppToast()
+
+  return useMutation({
+    mutationFn: async ({ taskId, subtaskIds }: { taskId: number; subtaskIds: number[] }) => {
+      const res = await taskApi.reorderSubtasks(taskId, subtaskIds)
+      return { taskId, subtasks: res.data }
+    },
+    onMutate: async ({ taskId, subtaskIds }) => {
+      await queryClient.cancelQueries({ queryKey: taskKeys.detail(taskId) })
+      const prevDetail = queryClient.getQueryData<Task>(taskKeys.detail(taskId))
+      const store = useTaskStore.getState()
+      const prevSelected = store.selectedTask?.id === taskId ? store.selectedTask : null
+
+      const reorderList = (list: Subtask[] = []) => {
+        const byId = new Map(list.map((s) => [s.id, s]))
+        const ordered: Subtask[] = []
+        const seen = new Set<number>()
+        for (const id of subtaskIds) {
+          const st = byId.get(id)
+          if (st && !seen.has(id)) {
+            ordered.push({ ...st, order_index: ordered.length })
+            seen.add(id)
+          }
+        }
+        for (const st of list) {
+          if (!seen.has(st.id)) {
+            ordered.push({ ...st, order_index: ordered.length })
+          }
+        }
+        return ordered
+      }
+
+      if (prevDetail) {
+        queryClient.setQueryData<Task>(taskKeys.detail(taskId), {
+          ...prevDetail,
+          subtasks: reorderList(prevDetail.subtasks)
+        })
+      }
+
+      if (prevSelected) {
+        store.setSelectedTask({
+          ...prevSelected,
+          subtasks: reorderList(prevSelected.subtasks)
+        })
+      }
+
+      return { prevDetail, prevSelected }
+    },
+    onSuccess: ({ taskId, subtasks }) => {
+      if (Array.isArray(subtasks)) {
+        queryClient.setQueryData<Task>(taskKeys.detail(taskId), (old) =>
+          old ? { ...old, subtasks } : old
+        )
+        const store = useTaskStore.getState()
+        if (store.selectedTask?.id === taskId) {
+          store.setSelectedTask({ ...store.selectedTask, subtasks })
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(taskId), refetchType: 'all' })
+      queryClient.invalidateQueries({ queryKey: taskKeys.all, refetchType: 'all' })
+    },
+    onError: (err, { taskId }, context) => {
+      if (context?.prevDetail) {
+        queryClient.setQueryData<Task>(taskKeys.detail(taskId), context.prevDetail)
+      }
+      if (context?.prevSelected) {
+        useTaskStore.getState().setSelectedTask(context.prevSelected)
+      }
+      toast.error(err)
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(taskId), refetchType: 'all' })
     }
   })
 }

@@ -358,6 +358,22 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 			},
 		},
 		{
+			"name":        "reorder_subtasks",
+			"description": "Reorder checklist subtasks within a task by providing their IDs in the desired sequence.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"task_id": map[string]interface{}{"type": "number", "description": "Parent Task ID"},
+					"subtask_ids": map[string]interface{}{
+						"type":        "array",
+						"items":       map[string]interface{}{"type": "number"},
+						"description": "Ordered list of subtask IDs defining the new sequence (0-indexed)",
+					},
+				},
+				"required": []string{"task_id", "subtask_ids"},
+			},
+		},
+		{
 			"name":        "create_reminder",
 			"description": "Create a reminder/notification alert for a deadline or event.",
 			"inputSchema": map[string]interface{}{
@@ -946,6 +962,27 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 			"subtask_id": subtaskID,
 		}
 		jsonStr, _ := json.MarshalIndent(out, "", "  ")
+		return &MCPToolResult{
+			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
+		}, nil
+
+	case "reorder_subtasks":
+		taskID := int64(parseInt(args["task_id"], 0))
+		var subtaskIDs []int64
+		if rawSlice, ok := args["subtask_ids"].([]interface{}); ok {
+			for _, item := range rawSlice {
+				if num := int64(parseInt(item, 0)); num > 0 {
+					subtaskIDs = append(subtaskIDs, num)
+				}
+			}
+		}
+		res, err := s.taskService.ReorderSubtasks(ctx, userID, taskID, task.ReorderSubtasksRequest{
+			SubtaskIDs: subtaskIDs,
+		})
+		if err != nil {
+			return nil, err
+		}
+		jsonStr, _ := json.MarshalIndent(res, "", "  ")
 		return &MCPToolResult{
 			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
 		}, nil

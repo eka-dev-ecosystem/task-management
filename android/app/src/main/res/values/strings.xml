@@ -95,6 +95,11 @@
     <string name="markdown_copied">Copied</string>
     <string name="markdown_empty_preview">Nothing to preview yet.</string>
     <string name="markdown_format_hint">Supports Markdown &amp; plain text</string>
+    <string name="reorder_subtasks">Reorder</string>
+    <string name="reorder_done">Done</string>
+    <string name="reorder_hint">Drag the handle or use arrows to reorder subtasks.</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
     <string name="tab_details_subtasks">Details &amp; Subtasks</string>
     <string name="tab_activity_logs">Activity Logs</string>
     <string name="activity_logs_title">Activity History</string>

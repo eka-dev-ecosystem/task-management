@@ -1868,6 +1868,7 @@ struct CreateRecurringTaskSheet: View {
     @State private var subtasks: [RecurringSubtaskInput] = []
     @State private var newSubtaskText: String = ""
     @State private var newSubtaskSkippable: Bool = true
+    @State private var isReorderingSubtasks: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String? = nil
 
@@ -1944,15 +1945,48 @@ struct CreateRecurringTaskSheet: View {
                             .foregroundColor(AppColors.primary)
                             .fontWeight(.bold)
                     }
+                    Spacer()
+                    if subtasks.count > 1 {
+                        Button(action: {
+                            withAnimation { isReorderingSubtasks.toggle() }
+                        }) {
+                            Text(isReorderingSubtasks ? L10n.Tasks.reorderDone : L10n.Tasks.reorderSubtasks)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(AppColors.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }) {
-                    ForEach(Array(subtasks.enumerated()), id: \.element.id) { index, item in
-                        HStack {
+                    ForEach(subtasks) { item in
+                        let currentIdx = subtasks.firstIndex(where: { $0.id == item.id }) ?? 0
+                        HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle")
                                 .foregroundColor(.secondary)
                                 .font(.system(size: 14))
                             Text(item.title)
                                 .font(.system(size: 14))
                             Spacer()
+                            if subtasks.count > 1 && !isReorderingSubtasks {
+                                Button {
+                                    if currentIdx > 0 { subtasks.swapAt(currentIdx, currentIdx - 1) }
+                                } label: {
+                                    Image(systemName: "arrow.up")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(currentIdx > 0 ? .secondary : .secondary.opacity(0.25))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(currentIdx == 0)
+
+                                Button {
+                                    if currentIdx < subtasks.count - 1 { subtasks.swapAt(currentIdx, currentIdx + 1) }
+                                } label: {
+                                    Image(systemName: "arrow.down")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(currentIdx < subtasks.count - 1 ? .secondary : .secondary.opacity(0.25))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(currentIdx == subtasks.count - 1)
+                            }
                             Button {
                                 if let idx = subtasks.firstIndex(where: { $0.id == item.id }) {
                                     subtasks[idx].isSkippable.toggle()
@@ -1982,6 +2016,9 @@ struct CreateRecurringTaskSheet: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    .onMove { indices, newOffset in
+                        subtasks.move(fromOffsets: indices, toOffset: newOffset)
+                    }
 
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -2008,6 +2045,7 @@ struct CreateRecurringTaskSheet: View {
                     }
                 }
             }
+            .environment(\.editMode, .constant(isReorderingSubtasks ? .active : .inactive))
             .navigationTitle(L10n.Tasks.createRecurringTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2106,6 +2144,7 @@ struct EditRecurringTaskSheet: View {
     @State private var subtasks: [RecurringSubtaskInput]
     @State private var newSubtaskText: String = ""
     @State private var newSubtaskSkippable: Bool = true
+    @State private var isReorderingSubtasks: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var showDeleteAlert: Bool = false
     @State private var errorMessage: String? = nil
@@ -2216,15 +2255,48 @@ struct EditRecurringTaskSheet: View {
                             .foregroundColor(AppColors.primary)
                             .fontWeight(.bold)
                     }
+                    Spacer()
+                    if subtasks.count > 1 {
+                        Button(action: {
+                            withAnimation { isReorderingSubtasks.toggle() }
+                        }) {
+                            Text(isReorderingSubtasks ? L10n.Tasks.reorderDone : L10n.Tasks.reorderSubtasks)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(AppColors.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }) {
-                    ForEach(Array(subtasks.enumerated()), id: \.element.id) { index, item in
-                        HStack {
+                    ForEach(subtasks) { item in
+                        let currentIdx = subtasks.firstIndex(where: { $0.id == item.id }) ?? 0
+                        HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle")
                                 .foregroundColor(.secondary)
                                 .font(.system(size: 14))
                             Text(item.title)
                                 .font(.system(size: 14))
                             Spacer()
+                            if subtasks.count > 1 && !isReorderingSubtasks {
+                                Button {
+                                    if currentIdx > 0 { subtasks.swapAt(currentIdx, currentIdx - 1) }
+                                } label: {
+                                    Image(systemName: "arrow.up")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(currentIdx > 0 ? .secondary : .secondary.opacity(0.25))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(currentIdx == 0)
+
+                                Button {
+                                    if currentIdx < subtasks.count - 1 { subtasks.swapAt(currentIdx, currentIdx + 1) }
+                                } label: {
+                                    Image(systemName: "arrow.down")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(currentIdx < subtasks.count - 1 ? .secondary : .secondary.opacity(0.25))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(currentIdx == subtasks.count - 1)
+                            }
                             Button {
                                 if let idx = subtasks.firstIndex(where: { $0.id == item.id }) {
                                     subtasks[idx].isSkippable.toggle()
@@ -2253,6 +2325,9 @@ struct EditRecurringTaskSheet: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    }
+                    .onMove { indices, newOffset in
+                        subtasks.move(fromOffsets: indices, toOffset: newOffset)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -2291,6 +2366,7 @@ struct EditRecurringTaskSheet: View {
                     }
                 }
             }
+            .environment(\.editMode, .constant(isReorderingSubtasks ? .active : .inactive))
             .navigationTitle(L10n.Tasks.editRecurringTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

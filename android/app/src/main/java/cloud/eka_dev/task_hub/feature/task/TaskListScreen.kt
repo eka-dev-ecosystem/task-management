@@ -1460,7 +1460,43 @@ fun CreateRecurringTaskDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(st.title, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Spacer(modifier = Modifier.width(6.dp))
+                        if (subtasks.size > 1) {
+                            IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        val item = subtasks.removeAt(idx)
+                                        subtasks.add(idx - 1, item)
+                                    }
+                                },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowUpward,
+                                    contentDescription = stringResource(R.string.move_up),
+                                    tint = if (idx > 0) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < subtasks.lastIndex) {
+                                        val item = subtasks.removeAt(idx)
+                                        subtasks.add(idx + 1, item)
+                                    }
+                                },
+                                enabled = idx < subtasks.lastIndex,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowDownward,
+                                    contentDescription = stringResource(R.string.move_down),
+                                    tint = if (idx < subtasks.lastIndex) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
                         Surface(
                             color = if (st.isSkippable == false) MaterialTheme.colorScheme.error.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),
@@ -1773,7 +1809,43 @@ fun EditRecurringTaskDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(st.title, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Spacer(modifier = Modifier.width(6.dp))
+                        if (subtasks.size > 1) {
+                            IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        val item = subtasks.removeAt(idx)
+                                        subtasks.add(idx - 1, item)
+                                    }
+                                },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowUpward,
+                                    contentDescription = stringResource(R.string.move_up),
+                                    tint = if (idx > 0) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < subtasks.lastIndex) {
+                                        val item = subtasks.removeAt(idx)
+                                        subtasks.add(idx + 1, item)
+                                    }
+                                },
+                                enabled = idx < subtasks.lastIndex,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowDownward,
+                                    contentDescription = stringResource(R.string.move_down),
+                                    tint = if (idx < subtasks.lastIndex) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
                         Surface(
                             color = if (st.isSkippable == false) MaterialTheme.colorScheme.error.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(4.dp),

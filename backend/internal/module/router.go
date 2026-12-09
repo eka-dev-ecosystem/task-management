@@ -189,6 +189,7 @@ func (r *Router) registerNotesAndTasks(api fiber.Router) {
 	tasks.Post("/:id/progress", taskHandler.LogProgress)
 	tasks.Post("/:id/focus", taskHandler.ToggleFocus)
 	tasks.Post("/:id/subtasks", taskHandler.CreateSubtask)
+	tasks.Put("/:id/subtasks/reorder", taskHandler.ReorderSubtasks)
 	tasks.Put("/:id/subtasks/:subtaskId", taskHandler.UpdateSubtask)
 	tasks.Delete("/:id/subtasks/:subtaskId", taskHandler.DeleteSubtask)
 	tasks.Get("/:id/activities", taskHandler.GetActivities)

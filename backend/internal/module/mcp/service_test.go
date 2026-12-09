@@ -70,9 +70,10 @@ type dummyTaskService struct {
 	task.Service
 	createFunc        func(ctx context.Context, userID string, req task.CreateTaskRequest) (*task.TaskResponse, error)
 	updateFunc        func(ctx context.Context, userID string, taskID int64, req task.UpdateTaskRequest) (*task.TaskResponse, error)
-	createSubtaskFunc func(ctx context.Context, userID string, taskID int64, req task.CreateSubtaskRequest) (*task.SubtaskResponse, error)
-	updateSubtaskFunc func(ctx context.Context, userID string, taskID int64, subtaskID int64, req task.UpdateSubtaskRequest) (*task.SubtaskResponse, error)
-	deleteSubtaskFunc func(ctx context.Context, userID string, taskID int64, subtaskID int64) error
+	createSubtaskFunc   func(ctx context.Context, userID string, taskID int64, req task.CreateSubtaskRequest) (*task.SubtaskResponse, error)
+	updateSubtaskFunc   func(ctx context.Context, userID string, taskID int64, subtaskID int64, req task.UpdateSubtaskRequest) (*task.SubtaskResponse, error)
+	deleteSubtaskFunc   func(ctx context.Context, userID string, taskID int64, subtaskID int64) error
+	reorderSubtasksFunc func(ctx context.Context, userID string, taskID int64, req task.ReorderSubtasksRequest) ([]task.SubtaskResponse, error)
 }
 
 func (d *dummyTaskService) Create(ctx context.Context, userID string, req task.CreateTaskRequest) (*task.TaskResponse, error) {
@@ -124,6 +125,17 @@ func (d *dummyTaskService) DeleteSubtask(ctx context.Context, userID string, tas
 		return d.deleteSubtaskFunc(ctx, userID, taskID, subtaskID)
 	}
 	return nil
+}
+
+func (d *dummyTaskService) ReorderSubtasks(ctx context.Context, userID string, taskID int64, req task.ReorderSubtasksRequest) ([]task.SubtaskResponse, error) {
+	if d.reorderSubtasksFunc != nil {
+		return d.reorderSubtasksFunc(ctx, userID, taskID, req)
+	}
+	res := make([]task.SubtaskResponse, 0, len(req.SubtaskIDs))
+	for i, id := range req.SubtaskIDs {
+		res = append(res, task.SubtaskResponse{ID: id, TaskID: taskID, OrderIndex: i})
+	}
+	return res, nil
 }
 
 func TestMCPService_CreateToken(t *testing.T) {
@@ -536,5 +548,32 @@ func TestMCPService_SubtaskTools(t *testing.T) {
 	}
 	if deletedSubtaskID != 201 {
 		t.Fatalf("expected subtask 201 to be deleted, got %d", deletedSubtaskID)
+	}
+
+	// 4. Test reorder_subtasks
+	var reorderedIDs []int64
+	taskSvc.reorderSubtasksFunc = func(ctx context.Context, userID string, taskID int64, req task.ReorderSubtasksRequest) ([]task.SubtaskResponse, error) {
+		reorderedIDs = req.SubtaskIDs
+		return []task.SubtaskResponse{
+			{ID: 202, TaskID: taskID, OrderIndex: 0},
+			{ID: 201, TaskID: taskID, OrderIndex: 1},
+		}, nil
+	}
+	reorderResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     4,
+		Params: map[string]interface{}{
+			"name": "reorder_subtasks",
+			"arguments": map[string]interface{}{
+				"task_id":     10,
+				"subtask_ids": []interface{}{float64(202), float64(201)},
+			},
+		},
+	})
+	if reorderResp.Error != nil {
+		t.Fatalf("reorder_subtasks failed: %v", reorderResp.Error)
+	}
+	if len(reorderedIDs) != 2 || reorderedIDs[0] != 202 || reorderedIDs[1] != 201 {
+		t.Fatalf("expected reorder_subtasks IDs [202 201], got %+v", reorderedIDs)
 	}
 }

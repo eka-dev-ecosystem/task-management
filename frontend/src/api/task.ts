@@ -54,6 +54,11 @@ export const taskApi = {
   deleteSubtask: (taskId: number, subtaskId: number) =>
     apiClient.delete(`/api/v1/tasks/${taskId}/subtasks/${subtaskId}`),
 
+  reorderSubtasks: (taskId: number, subtaskIds: number[]) =>
+    apiClient.put<Subtask[]>(`/api/v1/tasks/${taskId}/subtasks/reorder`, {
+      subtask_ids: subtaskIds
+    }),
+
   getActivities: (taskId: number) =>
     apiClient.get<TaskActivity[]>(`/api/v1/tasks/${taskId}/activities`),
 

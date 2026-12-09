@@ -742,6 +742,49 @@ public final class TaskViewModel {
     }
 
     @MainActor
+    public func reorderSubtasks(taskId: Int64, subtaskIds: [Int64]) async -> Bool {
+        guard !subtaskIds.isEmpty else { return false }
+
+        // Save snapshot for rollback and apply optimistic reorder immediately
+        var previousSubtasks: [Subtask]? = nil
+        if let idx = tasks.firstIndex(where: { $0.id == taskId }), let existing = tasks[idx].subtasks {
+            previousSubtasks = existing
+            let byId = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
+            var reordered: [Subtask] = []
+            var seen = Set<Int64>()
+            for id in subtaskIds {
+                if var st = byId[id], !seen.contains(id) {
+                    st.orderIndex = reordered.count
+                    reordered.append(st)
+                    seen.insert(id)
+                }
+            }
+            for var st in existing where !seen.contains(st.id) {
+                st.orderIndex = reordered.count
+                reordered.append(st)
+            }
+            tasks[idx].subtasks = reordered
+        }
+
+        do {
+            let serverSubtasks = try await apiClient.reorderSubtasks(taskId: taskId, subtaskIds: subtaskIds)
+            if let idx = tasks.firstIndex(where: { $0.id == taskId }) {
+                tasks[idx].subtasks = serverSubtasks
+            }
+            AppLogger.success("Subtasks reordered", category: .task, metadata: ["taskId": taskId, "count": serverSubtasks.count])
+            return true
+        } catch {
+            if error.isTaskOrURLCancelled { return false }
+            if let idx = tasks.firstIndex(where: { $0.id == taskId }), let prev = previousSubtasks {
+                tasks[idx].subtasks = prev
+            }
+            AppLogger.error("Failed to reorder subtasks", error: error, category: .task)
+            self.errorMessage = L10n.Errors.message(for: error)
+            return false
+        }
+    }
+
+    @MainActor
     public func loadActivities(for taskId: Int64) async {
         isLoadingActivities = true
         do {

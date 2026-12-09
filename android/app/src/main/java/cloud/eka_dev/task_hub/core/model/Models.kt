@@ -212,6 +212,11 @@ data class CreateSubtaskRequest(
 )
 
 @Serializable
+data class ReorderSubtasksRequest(
+    @SerialName("subtask_ids") val subtaskIds: List<Long>
+)
+
+@Serializable
 data class UpdateSubtaskRequest(
     val title: String? = null,
     val description: String? = null,

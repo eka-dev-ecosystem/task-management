@@ -12,6 +12,7 @@ import {
   useDeleteTask,
   useLogProgress,
   useProjects,
+  useReorderSubtasks,
   useTask,
   useToggleFocus,
   useToggleSubtask,
@@ -25,6 +26,16 @@ import { getSmartDueDate } from '@/utils'
 
 interface SubtaskItemRowProps {
   subtask: Subtask
+  index: number
+  total: number
+  isDragging?: boolean
+  dropPosition?: 'above' | 'below' | null
+  onDragStart: () => void
+  onDragOver: (e: React.DragEvent<HTMLDivElement>) => void
+  onDrop: (e: React.DragEvent<HTMLDivElement>) => void
+  onDragEnd: () => void
+  onMoveUp: () => void
+  onMoveDown: () => void
   onOpenDetail: () => void
   onToggle: (completed: boolean) => void
   onToggleCancel: (cancelled: boolean) => void
@@ -33,12 +44,23 @@ interface SubtaskItemRowProps {
 
 const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
   subtask,
+  index,
+  total,
+  isDragging = false,
+  dropPosition = null,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
+  onMoveUp,
+  onMoveDown,
   onOpenDetail,
   onToggle,
   onToggleCancel,
   onDelete
 }) => {
   const { t, locale } = useTranslation()
+  const canReorder = total > 1
 
   const formattedDueDate = subtask.due_date
     ? new Date(subtask.due_date).toLocaleDateString(locale === 'id' ? 'id-ID' : 'en-US', {
@@ -51,11 +73,30 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
 
   return (
     <div
+      draggable={canReorder}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
       onClick={onOpenDetail}
-      className="group rounded-xl border bg-slate-50/70 dark:bg-slate-950/60 hover:bg-indigo-50/40 dark:hover:bg-slate-900/90 border-slate-200 dark:border-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-800/80 transition-all duration-150 cursor-pointer"
+      className={`group relative rounded-xl border bg-slate-50/70 dark:bg-slate-950/60 hover:bg-indigo-50/40 dark:hover:bg-slate-900/90 border-slate-200 dark:border-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-800/80 transition-all duration-150 cursor-pointer ${
+        isDragging ? 'opacity-40 scale-[0.99] border-dashed border-indigo-400' : ''
+      } ${dropPosition === 'above' ? 'ring-2 ring-indigo-500/30 border-t-2 border-t-indigo-500' : ''} ${
+        dropPosition === 'below' ? 'ring-2 ring-indigo-500/30 border-b-2 border-b-indigo-500' : ''
+      }`}
     >
-      <div className="flex items-start justify-between gap-2.5 p-3 text-xs">
-        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+      <div className="flex items-start justify-between gap-2 p-3 text-xs">
+        <div className="flex items-start gap-2 flex-1 min-w-0">
+          {canReorder && (
+            <span
+              onClick={(e) => e.stopPropagation()}
+              data-pr-tooltip={t('taskDrawer.dragToReorder')}
+              className="mt-0.5 px-0.5 text-slate-300 dark:text-slate-600 group-hover:text-slate-500 dark:group-hover:text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
+              aria-label={t('taskDrawer.dragToReorder')}
+            >
+              <i className="pi pi-bars text-[10px]" />
+            </span>
+          )}
           <input
             type="checkbox"
             checked={subtask.is_completed}
@@ -124,11 +165,33 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
           </div>
         </div>
 
-        {/* Quick Actions + Drill-down Chevron */}
+        {/* Quick Actions + Reorder Arrows + Drill-down Chevron */}
         <div
-          className="flex items-center gap-1 shrink-0 pt-0.5"
+          className="flex items-center gap-0.5 shrink-0 pt-0.5"
           onClick={(e) => e.stopPropagation()}
         >
+          {canReorder && (
+            <div className="flex items-center gap-0.5 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity mr-0.5">
+              <button
+                type="button"
+                disabled={index === 0}
+                onClick={onMoveUp}
+                data-pr-tooltip={t('taskDrawer.moveSubtaskUp')}
+                className="p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <i className="pi pi-arrow-up text-[9px]" />
+              </button>
+              <button
+                type="button"
+                disabled={index === total - 1}
+                onClick={onMoveDown}
+                data-pr-tooltip={t('taskDrawer.moveSubtaskDown')}
+                className="p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <i className="pi pi-arrow-down text-[9px]" />
+              </button>
+            </div>
+          )}
           <button
             type="button"
             disabled={subtask.is_skippable === false}
@@ -191,6 +254,13 @@ export const TaskDetailModal: React.FC = () => {
   const toggleSubtaskMutation = useToggleSubtask()
   const updateSubtaskMutation = useUpdateSubtask()
   const deleteSubtaskMutation = useDeleteSubtask()
+  const reorderSubtasksMutation = useReorderSubtasks()
+
+  const [draggedSubtaskId, setDraggedSubtaskId] = useState<number | null>(null)
+  const [dragOverSubtask, setDragOverSubtask] = useState<{
+    id: number
+    position: 'above' | 'below'
+  } | null>(null)
 
   const [title, setTitle] = useState('')
   const [titleError, setTitleError] = useState<string | null>(null)
@@ -483,6 +553,46 @@ export const TaskDetailModal: React.FC = () => {
     }
   }
 
+  const handleReorderSubtask = (fromIndex: number, toIndex: number) => {
+    if (!task?.subtasks || fromIndex === toIndex) return
+    if (toIndex < 0 || toIndex >= task.subtasks.length) return
+    const next = [...task.subtasks]
+    const [moved] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, moved)
+    reorderSubtasksMutation.mutate({
+      taskId: task.id,
+      subtaskIds: next.map((st) => st.id)
+    })
+  }
+
+  const handleSubtaskDrop = (targetId: number, position: 'above' | 'below') => {
+    if (!task?.subtasks || draggedSubtaskId === null || draggedSubtaskId === targetId) {
+      setDraggedSubtaskId(null)
+      setDragOverSubtask(null)
+      return
+    }
+    const list = [...task.subtasks]
+    const fromIdx = list.findIndex((s) => s.id === draggedSubtaskId)
+    const targetIdx = list.findIndex((s) => s.id === targetId)
+    if (fromIdx === -1 || targetIdx === -1) {
+      setDraggedSubtaskId(null)
+      setDragOverSubtask(null)
+      return
+    }
+    const [moved] = list.splice(fromIdx, 1)
+    const newTargetIdx = list.findIndex((s) => s.id === targetId)
+    const insertIdx = position === 'below' ? newTargetIdx + 1 : newTargetIdx
+    list.splice(insertIdx, 0, moved)
+
+    setDraggedSubtaskId(null)
+    setDragOverSubtask(null)
+
+    reorderSubtasksMutation.mutate({
+      taskId: task.id,
+      subtaskIds: list.map((st) => st.id)
+    })
+  }
+
   const subtasksList = task.subtasks || []
   const hasActiveSubtask =
     activeSubtaskId !== null && subtasksList.some((st) => st.id === activeSubtaskId)
@@ -757,10 +867,35 @@ export const TaskDetailModal: React.FC = () => {
 
                   {/* Subtask Items List */}
                   <div className="space-y-2 mb-3.5 max-h-[420px] overflow-y-auto pr-1">
-                    {task.subtasks?.map((st) => (
+                    {subtasksList.map((st, idx) => (
                       <SubtaskItemRow
                         key={st.id}
                         subtask={st}
+                        index={idx}
+                        total={subtasksList.length}
+                        isDragging={draggedSubtaskId === st.id}
+                        dropPosition={dragOverSubtask?.id === st.id ? dragOverSubtask.position : null}
+                        onDragStart={() => setDraggedSubtaskId(st.id)}
+                        onDragOver={(e) => {
+                          e.preventDefault()
+                          if (draggedSubtaskId === null || draggedSubtaskId === st.id) return
+                          const rect = e.currentTarget.getBoundingClientRect()
+                          const pos = e.clientY - rect.top > rect.height / 2 ? 'below' : 'above'
+                          if (dragOverSubtask?.id !== st.id || dragOverSubtask.position !== pos) {
+                            setDragOverSubtask({ id: st.id, position: pos })
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault()
+                          const pos = dragOverSubtask?.id === st.id ? dragOverSubtask.position : 'below'
+                          handleSubtaskDrop(st.id, pos)
+                        }}
+                        onDragEnd={() => {
+                          setDraggedSubtaskId(null)
+                          setDragOverSubtask(null)
+                        }}
+                        onMoveUp={() => handleReorderSubtask(idx, idx - 1)}
+                        onMoveDown={() => handleReorderSubtask(idx, idx + 1)}
                         onOpenDetail={() => setActiveSubtaskId(st.id)}
                         onToggle={(checked) =>
                           toggleSubtaskMutation.mutate({

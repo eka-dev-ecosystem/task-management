@@ -99,6 +99,12 @@ interface ApiService {
         @Path("subtaskId") subtaskId: Long
     ): BaseResponse<Unit>
 
+    @PUT("tasks/{taskId}/subtasks/reorder")
+    suspend fun reorderSubtasks(
+        @Path("taskId") taskId: Long,
+        @Body req: ReorderSubtasksRequest
+    ): BaseResponse<List<Subtask>>
+
     @GET("tasks/{id}/activities")
     suspend fun getTaskActivities(@Path("id") taskId: Long): BaseResponse<List<TaskActivity>>
 

@@ -269,6 +269,30 @@ func (h *Handler) DeleteSubtask(c *fiber.Ctx) error {
 	return response.SuccessMessageResponse(c, "Subtask deleted successfully")
 }
 
+func (h *Handler) ReorderSubtasks(c *fiber.Ctx) error {
+	userID, err := authMiddleware.GetUserID(c)
+	if err != nil {
+		return err
+	}
+
+	taskID, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid task ID")
+	}
+
+	var req ReorderSubtasksRequest
+	if err := validation.Default.BindAndValidate(c, &req); err != nil {
+		return err
+	}
+
+	result, err := h.service.ReorderSubtasks(c.UserContext(), userID, taskID, req)
+	if err != nil {
+		return err
+	}
+
+	return response.SuccessResponse(c, result, "Subtasks reordered successfully")
+}
+
 func (h *Handler) GetActivities(c *fiber.Ctx) error {
 	userID, err := authMiddleware.GetUserID(c)
 	if err != nil {

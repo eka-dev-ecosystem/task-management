@@ -132,7 +132,11 @@ export const RecurringTasksManagementView: React.FC = () => {
   const [formInterval, setFormInterval] = useState<number>(1)
   const [formDueTime, setFormDueTime] = useState<string>('')
   const [formIsActive, setFormIsActive] = useState<boolean>(true)
-  const [formSubtasks, setFormSubtasks] = useState<Array<{ title: string; is_skippable: boolean }>>([])
+  const [formSubtasks, setFormSubtasks] = useState<
+    Array<{ uid: string; title: string; is_skippable: boolean }>
+  >([])
+  const [draggedSubtaskIdx, setDraggedSubtaskIdx] = useState<number | null>(null)
+  const [dragOverSubtaskIdx, setDragOverSubtaskIdx] = useState<number | null>(null)
   const [newSubtaskInput, setNewSubtaskInput] = useState('')
   const [newSubtaskSkippable, setNewSubtaskSkippable] = useState(true)
   const [formTouched, setFormTouched] = useState(false)
@@ -166,7 +170,13 @@ export const RecurringTasksManagementView: React.FC = () => {
     setFormInterval(template.recurrence_interval || 1)
     setFormDueTime(formatDueTimeDisplay(template.due_time))
     setFormIsActive(template.is_active)
-    setFormSubtasks(template.subtasks?.map((s) => ({ title: s.title, is_skippable: s.is_skippable ?? true })) || [])
+    setFormSubtasks(
+      template.subtasks?.map((s, idx) => ({
+        uid: `${s.id}-${idx}`,
+        title: s.title,
+        is_skippable: s.is_skippable ?? true
+      })) || []
+    )
     setNewSubtaskInput('')
     setNewSubtaskSkippable(true)
     setFormTouched(false)
@@ -177,9 +187,24 @@ export const RecurringTasksManagementView: React.FC = () => {
   const handleAddSubtask = (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     if (!newSubtaskInput.trim()) return
-    setFormSubtasks([...formSubtasks, { title: newSubtaskInput.trim(), is_skippable: newSubtaskSkippable }])
+    setFormSubtasks([
+      ...formSubtasks,
+      {
+        uid: `new-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: newSubtaskInput.trim(),
+        is_skippable: newSubtaskSkippable
+      }
+    ])
     setNewSubtaskInput('')
     setNewSubtaskSkippable(true)
+  }
+
+  const handleMoveSubtask = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || toIdx < 0 || toIdx >= formSubtasks.length) return
+    const next = [...formSubtasks]
+    const [moved] = next.splice(fromIdx, 1)
+    next.splice(toIdx, 0, moved)
+    setFormSubtasks(next)
   }
 
   const handleToggleSubtaskSkippable = (index: number) => {
@@ -823,20 +848,74 @@ export const RecurringTasksManagementView: React.FC = () => {
 
                 {/* Subtask Items */}
                 {formSubtasks.length > 0 && (
-                  <div className="space-y-1.5 mb-2 max-h-36 overflow-y-auto pr-0.5">
+                  <div className="space-y-1.5 mb-2 max-h-44 overflow-y-auto pr-0.5">
                     {formSubtasks.map((st, idx) => (
                       <div
-                        key={idx}
-                        className="group flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 hover:bg-slate-100/80 dark:hover:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs transition-colors"
+                        key={st.uid}
+                        draggable={formSubtasks.length > 1}
+                        onDragStart={() => setDraggedSubtaskIdx(idx)}
+                        onDragOver={(e) => {
+                          e.preventDefault()
+                          if (draggedSubtaskIdx !== null && draggedSubtaskIdx !== idx) {
+                            setDragOverSubtaskIdx(idx)
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault()
+                          if (draggedSubtaskIdx !== null && draggedSubtaskIdx !== idx) {
+                            handleMoveSubtask(draggedSubtaskIdx, idx)
+                          }
+                          setDraggedSubtaskIdx(null)
+                          setDragOverSubtaskIdx(null)
+                        }}
+                        onDragEnd={() => {
+                          setDraggedSubtaskIdx(null)
+                          setDragOverSubtaskIdx(null)
+                        }}
+                        className={`group flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 hover:bg-slate-100/80 dark:hover:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs transition-all ${
+                          draggedSubtaskIdx === idx ? 'opacity-40 border-dashed border-indigo-400' : ''
+                        } ${
+                          dragOverSubtaskIdx === idx && draggedSubtaskIdx !== idx
+                            ? 'ring-2 ring-indigo-500/30 border-indigo-400'
+                            : ''
+                        }`}
                       >
                         <div className="flex items-center gap-2 flex-1 min-w-0">
+                          {formSubtasks.length > 1 && (
+                            <i
+                              className="pi pi-bars text-[10px] text-slate-300 dark:text-slate-600 group-hover:text-slate-500 cursor-grab active:cursor-grabbing shrink-0"
+                              title={t('taskDrawer.dragToReorder')}
+                            />
+                          )}
                           <i className="pi pi-check-square text-xs text-indigo-500 dark:text-indigo-400 shrink-0" />
                           <span className="truncate text-slate-800 dark:text-slate-200">
                             {st.title}
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        <div className="flex items-center gap-1 shrink-0 ml-2">
+                          {formSubtasks.length > 1 && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleMoveSubtask(idx, idx - 1)}
+                                title={t('taskDrawer.moveSubtaskUp')}
+                                className="p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              >
+                                <i className="pi pi-arrow-up text-[9px]" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === formSubtasks.length - 1}
+                                onClick={() => handleMoveSubtask(idx, idx + 1)}
+                                title={t('taskDrawer.moveSubtaskDown')}
+                                className="p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              >
+                                <i className="pi pi-arrow-down text-[9px]" />
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleToggleSubtaskSkippable(idx)}
