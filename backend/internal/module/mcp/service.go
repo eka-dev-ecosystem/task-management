@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang/database"
 	"golang/internal/module/note"
@@ -189,6 +190,44 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 			"inputSchema": map[string]interface{}{
 				"type":       "object",
 				"properties": map[string]interface{}{},
+			},
+		},
+		{
+			"name":        "create_project",
+			"description": "Create a new project/module to organize tasks.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"name":        map[string]interface{}{"type": "string", "description": "Project name (2-100 characters)"},
+					"color":       map[string]interface{}{"type": "string", "description": "Optional color label or hex code (e.g. indigo, blue, emerald, amber, rose, or #3b82f6; default: indigo)"},
+					"description": map[string]interface{}{"type": "string", "description": "Optional short description of the project (max 500 characters)"},
+				},
+				"required": []string{"name"},
+			},
+		},
+		{
+			"name":        "update_project",
+			"description": "Update an existing project's name, color, or description.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"project_id":  map[string]interface{}{"type": "number", "description": "Project ID to update"},
+					"name":        map[string]interface{}{"type": "string", "description": "New project name (2-100 characters)"},
+					"color":       map[string]interface{}{"type": "string", "description": "New color label or hex code (max 30 characters)"},
+					"description": map[string]interface{}{"type": "string", "description": "New project description (max 500 characters)"},
+				},
+				"required": []string{"project_id"},
+			},
+		},
+		{
+			"name":        "delete_project",
+			"description": "Delete a project by ID (linked tasks will be unlinked rather than deleted).",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"project_id": map[string]interface{}{"type": "number", "description": "Project ID to delete"},
+				},
+				"required": []string{"project_id"},
 			},
 		},
 		{
@@ -487,6 +526,100 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 			return nil, err
 		}
 		jsonStr, _ := json.MarshalIndent(projects, "", "  ")
+		return &MCPToolResult{
+			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
+		}, nil
+
+	case "create_project":
+		if s.projectService == nil {
+			return nil, errors.New("project service is not available")
+		}
+		rawName, _ := args["name"].(string)
+		name := strings.TrimSpace(rawName)
+		if nameLen := utf8.RuneCountInString(name); nameLen < 2 || nameLen > 100 {
+			return nil, errors.New("name must be between 2 and 100 characters")
+		}
+		rawColor, _ := args["color"].(string)
+		color := strings.TrimSpace(rawColor)
+		if utf8.RuneCountInString(color) > 30 {
+			return nil, errors.New("color must be at most 30 characters")
+		}
+		rawDesc, _ := args["description"].(string)
+		desc := strings.TrimSpace(normalizeFlexText(rawDesc))
+		if utf8.RuneCountInString(desc) > 500 {
+			return nil, errors.New("description must be at most 500 characters")
+		}
+
+		res, err := s.projectService.Create(ctx, userID, &project.CreateProjectRequest{
+			Name:        name,
+			Color:       color,
+			Description: desc,
+		})
+		if err != nil {
+			return nil, err
+		}
+		jsonStr, _ := json.MarshalIndent(res, "", "  ")
+		return &MCPToolResult{
+			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
+		}, nil
+
+	case "update_project":
+		if s.projectService == nil {
+			return nil, errors.New("project service is not available")
+		}
+		projectID := int64(parseInt(args["project_id"], 0))
+		if projectID <= 0 {
+			return nil, errors.New("project_id is required")
+		}
+
+		req := &project.UpdateProjectRequest{}
+		if rawName, ok := args["name"].(string); ok {
+			name := strings.TrimSpace(rawName)
+			if nameLen := utf8.RuneCountInString(name); nameLen < 2 || nameLen > 100 {
+				return nil, errors.New("name must be between 2 and 100 characters")
+			}
+			req.Name = &name
+		}
+		if rawColor, ok := args["color"].(string); ok {
+			color := strings.TrimSpace(rawColor)
+			if utf8.RuneCountInString(color) > 30 {
+				return nil, errors.New("color must be at most 30 characters")
+			}
+			req.Color = &color
+		}
+		if rawDesc, ok := args["description"].(string); ok {
+			desc := strings.TrimSpace(normalizeFlexText(rawDesc))
+			if utf8.RuneCountInString(desc) > 500 {
+				return nil, errors.New("description must be at most 500 characters")
+			}
+			req.Description = &desc
+		}
+
+		res, err := s.projectService.Update(ctx, userID, projectID, req)
+		if err != nil {
+			return nil, err
+		}
+		jsonStr, _ := json.MarshalIndent(res, "", "  ")
+		return &MCPToolResult{
+			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
+		}, nil
+
+	case "delete_project":
+		if s.projectService == nil {
+			return nil, errors.New("project service is not available")
+		}
+		projectID := int64(parseInt(args["project_id"], 0))
+		if projectID <= 0 {
+			return nil, errors.New("project_id is required")
+		}
+		if err := s.projectService.Delete(ctx, userID, projectID); err != nil {
+			return nil, err
+		}
+		out := map[string]interface{}{
+			"message":    "Project deleted successfully",
+			"project_id": projectID,
+		}
+		jsonStr, _ := json.MarshalIndent(out, "", "  ")
 		return &MCPToolResult{
 			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
 		}, nil

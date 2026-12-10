@@ -387,7 +387,10 @@ func TestMCPService_ReminderTools(t *testing.T) {
 
 type dummyProjectService struct {
 	project.Service
-	listFunc func(ctx context.Context, userID string) ([]project.ProjectResponse, error)
+	listFunc   func(ctx context.Context, userID string) ([]project.ProjectResponse, error)
+	createFunc func(ctx context.Context, userID string, req *project.CreateProjectRequest) (*project.ProjectResponse, error)
+	updateFunc func(ctx context.Context, userID string, id int64, req *project.UpdateProjectRequest) (*project.ProjectResponse, error)
+	deleteFunc func(ctx context.Context, userID string, id int64) error
 }
 
 func (d *dummyProjectService) List(ctx context.Context, userID string) ([]project.ProjectResponse, error) {
@@ -397,6 +400,47 @@ func (d *dummyProjectService) List(ctx context.Context, userID string) ([]projec
 	return []project.ProjectResponse{
 		{ID: 2, Name: "Task-management", Color: "#3b82f6", TaskCount: 5},
 	}, nil
+}
+
+func (d *dummyProjectService) Create(ctx context.Context, userID string, req *project.CreateProjectRequest) (*project.ProjectResponse, error) {
+	if d.createFunc != nil {
+		return d.createFunc(ctx, userID, req)
+	}
+	color := req.Color
+	if color == "" {
+		color = "indigo"
+	}
+	return &project.ProjectResponse{
+		ID:          10,
+		UserID:      userID,
+		Name:        req.Name,
+		Color:       color,
+		Description: req.Description,
+	}, nil
+}
+
+func (d *dummyProjectService) Update(ctx context.Context, userID string, id int64, req *project.UpdateProjectRequest) (*project.ProjectResponse, error) {
+	if d.updateFunc != nil {
+		return d.updateFunc(ctx, userID, id, req)
+	}
+	res := &project.ProjectResponse{ID: id, UserID: userID}
+	if req.Name != nil {
+		res.Name = *req.Name
+	}
+	if req.Color != nil {
+		res.Color = *req.Color
+	}
+	if req.Description != nil {
+		res.Description = *req.Description
+	}
+	return res, nil
+}
+
+func (d *dummyProjectService) Delete(ctx context.Context, userID string, id int64) error {
+	if d.deleteFunc != nil {
+		return d.deleteFunc(ctx, userID, id)
+	}
+	return nil
 }
 
 func TestMCPService_ProjectTools(t *testing.T) {
@@ -415,7 +459,38 @@ func TestMCPService_ProjectTools(t *testing.T) {
 		},
 	}
 
-	projSvc := &dummyProjectService{}
+	var capturedCreateProj *project.CreateProjectRequest
+	var capturedUpdateProjID int64
+	var capturedUpdateProj *project.UpdateProjectRequest
+	var capturedDeleteProjID int64
+
+	projSvc := &dummyProjectService{
+		createFunc: func(ctx context.Context, userID string, req *project.CreateProjectRequest) (*project.ProjectResponse, error) {
+			capturedCreateProj = req
+			return &project.ProjectResponse{
+				ID:          11,
+				UserID:      userID,
+				Name:        req.Name,
+				Color:       req.Color,
+				Description: req.Description,
+			}, nil
+		},
+		updateFunc: func(ctx context.Context, userID string, id int64, req *project.UpdateProjectRequest) (*project.ProjectResponse, error) {
+			capturedUpdateProjID = id
+			capturedUpdateProj = req
+			return &project.ProjectResponse{
+				ID:          id,
+				UserID:      userID,
+				Name:        *req.Name,
+				Color:       *req.Color,
+				Description: *req.Description,
+			}, nil
+		},
+		deleteFunc: func(ctx context.Context, userID string, id int64) error {
+			capturedDeleteProjID = id
+			return nil
+		},
+	}
 	svc := NewService(&mockTokenRepository{}, &dummyNoteService{}, taskSvc, &mockTransactor{})
 	svc.SetProjectService(projSvc)
 
@@ -432,10 +507,93 @@ func TestMCPService_ProjectTools(t *testing.T) {
 		t.Fatalf("list_projects failed: %v", listResp.Error)
 	}
 
-	// 2. Test create_task with project_id
-	createResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+	// 2. Test create_project
+	createProjResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
 		Method: "tools/call",
 		ID:     2,
+		Params: map[string]interface{}{
+			"name": "create_project",
+			"arguments": map[string]interface{}{
+				"name":        "Mobile App",
+				"color":       "#10b981",
+				"description": "Line 1\\n\\nLine 2",
+			},
+		},
+	})
+	if createProjResp.Error != nil {
+		t.Fatalf("create_project failed: %v", createProjResp.Error)
+	}
+	if toolRes, ok := createProjResp.Result.(MCPToolResult); ok && toolRes.IsError {
+		t.Fatalf("create_project returned tool error: %+v", toolRes)
+	}
+	if capturedCreateProj == nil || capturedCreateProj.Name != "Mobile App" || capturedCreateProj.Color != "#10b981" || capturedCreateProj.Description != "Line 1\n\nLine 2" {
+		t.Fatalf("unexpected create_project params: %+v", capturedCreateProj)
+	}
+
+	// 3. Test create_project validation (name too short)
+	invalidCreateResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     3,
+		Params: map[string]interface{}{
+			"name": "create_project",
+			"arguments": map[string]interface{}{
+				"name": "A",
+			},
+		},
+	})
+	if toolRes, ok := invalidCreateResp.Result.(MCPToolResult); !ok || !toolRes.IsError {
+		t.Fatalf("expected create_project validation error for short name, got %+v", invalidCreateResp.Result)
+	}
+
+	// 4. Test update_project
+	updateProjResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     4,
+		Params: map[string]interface{}{
+			"name": "update_project",
+			"arguments": map[string]interface{}{
+				"project_id":  11,
+				"name":        "Mobile App v2",
+				"color":       "blue",
+				"description": "Updated description",
+			},
+		},
+	})
+	if updateProjResp.Error != nil {
+		t.Fatalf("update_project failed: %v", updateProjResp.Error)
+	}
+	if toolRes, ok := updateProjResp.Result.(MCPToolResult); ok && toolRes.IsError {
+		t.Fatalf("update_project returned tool error: %+v", toolRes)
+	}
+	if capturedUpdateProjID != 11 || capturedUpdateProj == nil || *capturedUpdateProj.Name != "Mobile App v2" || *capturedUpdateProj.Color != "blue" {
+		t.Fatalf("unexpected update_project params: id=%d req=%+v", capturedUpdateProjID, capturedUpdateProj)
+	}
+
+	// 5. Test delete_project
+	deleteProjResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     5,
+		Params: map[string]interface{}{
+			"name": "delete_project",
+			"arguments": map[string]interface{}{
+				"project_id": 11,
+			},
+		},
+	})
+	if deleteProjResp.Error != nil {
+		t.Fatalf("delete_project failed: %v", deleteProjResp.Error)
+	}
+	if toolRes, ok := deleteProjResp.Result.(MCPToolResult); ok && toolRes.IsError {
+		t.Fatalf("delete_project returned tool error: %+v", toolRes)
+	}
+	if capturedDeleteProjID != 11 {
+		t.Fatalf("expected project 11 to be deleted, got %d", capturedDeleteProjID)
+	}
+
+	// 6. Test create_task with project_id
+	createResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     6,
 		Params: map[string]interface{}{
 			"name": "create_task",
 			"arguments": map[string]interface{}{

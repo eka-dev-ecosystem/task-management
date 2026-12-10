@@ -6,6 +6,7 @@ export const mcp = {
   createIdeaNote: 'Capture ideas seamlessly during agent conversations',
   convertNoteToTask: 'Promote raw notes to actionable tasks with steps',
   createTaskAndList: 'Manage task pipelines with status & priorities',
+  manageProjects: 'Create, list, update, and organize projects',
   manageReminders: 'Schedule and manage alerts & reminders',
   logProgress: 'Log automated work notes with timestamp history',
   newTokenCreated: 'New Token Created: "{name}"',
