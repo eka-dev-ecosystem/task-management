@@ -22,12 +22,62 @@ const SSE_NAMED_EVENTS = [
   'task:recurrence_created'
 ] as const
 
+const recentSelfMutatedTasks = new Map<number, number>()
+const pendingTaskInvalidations = new Map<
+  number,
+  { timer: ReturnType<typeof setTimeout>; includeUpdated: boolean; includeActivity: boolean }
+>()
+
+/**
+ * Suppresses redundant SSE refetches for a short window after this tab mutated a task.
+ */
+export const markTaskLocallyUpdated = (taskId: number, ttlMs = 1500) => {
+  recentSelfMutatedTasks.set(taskId, Date.now() + ttlMs)
+}
+
+const isRecentlySelfMutated = (taskId: number): boolean => {
+  const expiresAt = recentSelfMutatedTasks.get(taskId)
+  if (!expiresAt) return false
+  if (Date.now() > expiresAt) {
+    recentSelfMutatedTasks.delete(taskId)
+    return false
+  }
+  return true
+}
+
 const invalidateTaskEcosystem = () => {
   queryClient.invalidateQueries({ queryKey: ['tasks'] })
   queryClient.invalidateQueries({ queryKey: ['projects'] })
   queryClient.invalidateQueries({ queryKey: ['calendar'] })
   queryClient.invalidateQueries({ queryKey: ['recurring-tasks'] })
   queryClient.invalidateQueries({ queryKey: ['workspace-stats'] })
+}
+
+const scheduleTaskInvalidation = (
+  taskId: number,
+  opts: { includeUpdated?: boolean; includeActivity?: boolean }
+) => {
+  if (isRecentlySelfMutated(taskId)) return
+  const existing = pendingTaskInvalidations.get(taskId)
+  if (existing) {
+    clearTimeout(existing.timer)
+  }
+  const includeUpdated = Boolean(existing?.includeUpdated || opts.includeUpdated)
+  const includeActivity = Boolean(existing?.includeActivity || opts.includeActivity)
+  const timer = setTimeout(() => {
+    pendingTaskInvalidations.delete(taskId)
+    queryClient.invalidateQueries({ queryKey: ['tasks', 'detail', taskId] })
+    if (includeActivity) {
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'activities', taskId] })
+    }
+    if (includeUpdated) {
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'comments', taskId] })
+      queryClient.invalidateQueries({ queryKey: ['workspace-stats'] })
+    }
+    queryClient.invalidateQueries({ queryKey: ['tasks', 'list'] })
+    queryClient.invalidateQueries({ queryKey: ['tasks', 'infinite'] })
+  }, 200)
+  pendingTaskInvalidations.set(taskId, { timer, includeUpdated, includeActivity })
 }
 
 const handleRealtimeEvent = (eventType: string, rawData: unknown) => {
@@ -76,11 +126,22 @@ const handleRealtimeEvent = (eventType: string, rawData: unknown) => {
     return
   }
 
+  if (eventType === 'task:updated' || eventType === 'task:activity_created') {
+    const taskId = (rawData as { task_id?: number } | null)?.task_id
+    if (typeof taskId === 'number') {
+      scheduleTaskInvalidation(taskId, {
+        includeUpdated: eventType === 'task:updated',
+        includeActivity: eventType === 'task:activity_created'
+      })
+    } else {
+      invalidateTaskEcosystem()
+    }
+    return
+  }
+
   if (
     eventType === 'task:created' ||
-    eventType === 'task:updated' ||
     eventType === 'task:deleted' ||
-    eventType === 'task:activity_created' ||
     eventType === 'task:recurrence_created'
   ) {
     invalidateTaskEcosystem()

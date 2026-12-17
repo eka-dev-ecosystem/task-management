@@ -4,10 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.eka_dev.task_hub.core.model.*
 import cloud.eka_dev.task_hub.core.network.ApiClient
+import cloud.eka_dev.task_hub.core.network.SSEEvent
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 data class TaskUiState(
     val isLoading: Boolean = false,
@@ -37,6 +41,9 @@ class TaskViewModel(private val apiClient: ApiClient) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TaskUiState())
     val uiState: StateFlow<TaskUiState> = _uiState.asStateFlow()
+
+    private val pendingRealtimeRefresh = mutableMapOf<Long, Job>()
+    private var pendingListRefreshJob: Job? = null
 
     val focusTasks: List<Task>
         get() = _uiState.value.tasks.filter { it.isFocus && it.status != "done" }
@@ -856,6 +863,87 @@ class TaskViewModel(private val apiClient: ApiClient) : ViewModel() {
                 }
             } catch (e: Exception) {
                 // handle error
+            }
+        }
+    }
+
+    fun onRealtimeEvent(event: SSEEvent) {
+        val taskId = runCatching {
+            JSONObject(event.data).optLong("task_id", -1L)
+        }.getOrDefault(-1L).takeIf { it > 0L }
+
+        when (event.type) {
+            "task:updated", "task:activity_created" -> {
+                if (taskId != null) {
+                    pendingRealtimeRefresh[taskId]?.cancel()
+                    val eventType = event.type
+                    pendingRealtimeRefresh[taskId] = viewModelScope.launch {
+                        delay(200L)
+                        try {
+                            val res = apiClient.apiService.getTaskById(taskId)
+                            if (res.success && res.data != null) {
+                                val updatedTask = res.data
+                                val current = _uiState.value
+                                val updatedList = current.tasks.map {
+                                    if (it.id == taskId) updatedTask else it
+                                }
+                                val updatedSelected = if (current.selectedTask?.id == taskId) {
+                                    updatedTask
+                                } else {
+                                    current.selectedTask
+                                }
+                                _uiState.value = current.copy(
+                                    tasks = updatedList,
+                                    selectedTask = updatedSelected
+                                )
+                            }
+                            if (_uiState.value.selectedTask?.id == taskId) {
+                                if (eventType == "task:activity_created") {
+                                    loadActivities(taskId)
+                                }
+                                if (eventType == "task:updated") {
+                                    loadComments(taskId)
+                                }
+                            }
+                        } catch (_: Exception) {
+                            // Ignore aborted/cancelled refreshes
+                        } finally {
+                            pendingRealtimeRefresh.remove(taskId)
+                        }
+                    }
+                } else {
+                    scheduleDebouncedListRefresh()
+                }
+            }
+
+            "task:deleted" -> {
+                if (taskId != null) {
+                    val current = _uiState.value
+                    val updatedList = current.tasks.filterNot { it.id == taskId }
+                    val updatedSelected = if (current.selectedTask?.id == taskId) null else current.selectedTask
+                    _uiState.value = current.copy(
+                        tasks = updatedList,
+                        selectedTask = updatedSelected
+                    )
+                    loadTaskMetrics()
+                } else {
+                    scheduleDebouncedListRefresh()
+                }
+            }
+
+            "task:created", "task:recurrence_created" -> {
+                scheduleDebouncedListRefresh(includeRecurring = event.type == "task:recurrence_created")
+            }
+        }
+    }
+
+    private fun scheduleDebouncedListRefresh(includeRecurring: Boolean = false) {
+        pendingListRefreshJob?.cancel()
+        pendingListRefreshJob = viewModelScope.launch {
+            delay(300L)
+            loadTasks(reset = true)
+            if (includeRecurring) {
+                loadRecurringTasks()
             }
         }
     }

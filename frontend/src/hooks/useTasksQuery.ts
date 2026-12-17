@@ -16,6 +16,8 @@ import type {
   UpdateTaskPayload
 } from '@/types'
 
+import { markTaskLocallyUpdated } from './useRealtimeReminders'
+
 export const taskKeys = {
   all: ['tasks'] as const,
   list: (params?: TaskFilterParams) => ['tasks', 'list', params || {}] as const,
@@ -923,17 +925,38 @@ export const useReorderSubtasks = () => {
       return { prevDetail, prevSelected }
     },
     onSuccess: ({ taskId, subtasks }) => {
+      markTaskLocallyUpdated(taskId)
       if (Array.isArray(subtasks)) {
         queryClient.setQueryData<Task>(taskKeys.detail(taskId), (old) =>
           old ? { ...old, subtasks } : old
         )
+        queryClient.setQueriesData<InfiniteData<TaskCursorResponse>>(
+          { queryKey: ['tasks', 'infinite'] },
+          (old) => {
+            if (!old || !Array.isArray(old.pages)) return old
+            return {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                items: Array.isArray(page.items)
+                  ? page.items.map((item) =>
+                      item.id === taskId ? { ...item, subtasks } : item
+                    )
+                  : []
+              }))
+            }
+          }
+        )
+        queryClient.setQueriesData<Task[]>({ queryKey: ['tasks', 'list'] }, (old) => {
+          if (!Array.isArray(old)) return old
+          return old.map((item) => (item.id === taskId ? { ...item, subtasks } : item))
+        })
         const store = useTaskStore.getState()
         if (store.selectedTask?.id === taskId) {
           store.setSelectedTask({ ...store.selectedTask, subtasks })
         }
       }
-      queryClient.invalidateQueries({ queryKey: taskKeys.detail(taskId), refetchType: 'all' })
-      queryClient.invalidateQueries({ queryKey: taskKeys.all, refetchType: 'all' })
+      queryClient.invalidateQueries({ queryKey: taskKeys.activities(taskId) })
     },
     onError: (err, { taskId }, context) => {
       if (context?.prevDetail) {
@@ -943,7 +966,7 @@ export const useReorderSubtasks = () => {
         useTaskStore.getState().setSelectedTask(context.prevSelected)
       }
       toast.error(err)
-      queryClient.invalidateQueries({ queryKey: taskKeys.detail(taskId), refetchType: 'all' })
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(taskId) })
     }
   })
 }

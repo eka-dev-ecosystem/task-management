@@ -15,20 +15,31 @@ public final class ActiveAlarmManager {
     @ObservationIgnored private let apiClient = APIClient.shared
     @ObservationIgnored private let sseClient = SSEClient.shared
     @ObservationIgnored private var sseTask: Task<Void, Never>? = nil
+    @ObservationIgnored public var onTaskEvent: (@MainActor (RealtimeEvent) -> Void)? = nil
 
     private init() {}
 
-    /// Starts global SSE listener to intercept reminder events regardless of active tab
+    /// Ensures global SSE listener is active (e.g. when returning to foreground)
+    public func ensureConnected() {
+        if sseTask == nil || sseTask?.isCancelled == true {
+            startGlobalListener()
+        }
+    }
+
+    /// Starts global SSE listener to intercept reminder and task sync events regardless of active tab
     public func startGlobalListener() {
-        guard sseTask == nil else { return }
+        guard sseTask == nil || sseTask?.isCancelled == true else { return }
         sseTask = Task { [weak self] in
             for await event in SSEClient.shared.events() {
                 guard let self = self else { break }
                 if event.type == "reminder:triggered" {
                     AppLogger.info("Global SSE reminder:triggered received: \(event.data)", category: .reminder)
                     self.handleRealtimeReminderEvent(dataString: event.data)
+                } else if event.type.hasPrefix("task:") {
+                    self.onTaskEvent?(event)
                 }
             }
+            self?.sseTask = nil
         }
     }
 

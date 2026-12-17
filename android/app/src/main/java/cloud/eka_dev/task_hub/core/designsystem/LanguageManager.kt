@@ -1,9 +1,12 @@
 package cloud.eka_dev.task_hub.core.designsystem
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import cloud.eka_dev.task_hub.core.datastore.TokenManager
@@ -67,12 +70,19 @@ object LanguageManager {
     }
 }
 
+val LocalAppActivity = staticCompositionLocalOf<Activity?> { null }
+
 @Composable
 fun ProvideAppLocale(
     language: String,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val hostActivity = LocalAppActivity.current ?: remember(context) {
+        generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>()
+            .firstOrNull()
+    }
     val locale = remember(language) {
         if (language.equals("id", ignoreCase = true) || language.equals("in", ignoreCase = true)) {
             Locale("in", "ID")
@@ -98,6 +108,7 @@ fun ProvideAppLocale(
     }
 
     CompositionLocalProvider(
+        LocalAppActivity provides hostActivity,
         LocalConfiguration provides updatedConfig,
         LocalContext provides localizedContext,
         content = content

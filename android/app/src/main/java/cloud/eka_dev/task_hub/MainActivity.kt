@@ -70,6 +70,19 @@ class MainActivity : ComponentActivity() {
                     val tokenState by app.tokenManager.accessTokenFlow.collectAsState(initial = "loading")
                     var splashCompleted by remember { mutableStateOf(false) }
 
+                    LaunchedEffect(tokenState) {
+                        if (!tokenState.isNullOrEmpty() && tokenState != "loading") {
+                            app.sseClient.events.collect { event ->
+                                val type = event.type.orEmpty()
+                                when {
+                                    type.startsWith("task:") -> taskVm.onRealtimeEvent(event)
+                                    type.contains("reminder") || event.data.contains("reminder") ->
+                                        reminderViewModel.onRealtimeEvent(event)
+                                }
+                            }
+                        }
+                    }
+
                     Box(modifier = Modifier.fillMaxSize()) {
                     if (tokenState != "loading") {
                         if (tokenState.isNullOrEmpty()) {

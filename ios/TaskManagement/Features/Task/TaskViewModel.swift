@@ -19,6 +19,8 @@ public final class TaskViewModel {
     public var taskComments: [TaskComment] = []
     public var isLoadingComments = false
     public var selectedTaskForDetail: TaskItem? = nil
+    @ObservationIgnored private var pendingRealtimeRefresh: [Int64: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingListRefreshTask: Task<Void, Never>? = nil
 
     // MARK: - Recurring Task Templates State
     public var recurringTasks: [RecurringTaskItem] = []
@@ -1010,6 +1012,86 @@ public final class TaskViewModel {
             AppLogger.error("Failed to update recurring task", error: error, category: .task)
             self.errorMessage = L10n.Errors.message(for: error)
             return false
+        }
+    }
+
+    // MARK: - Realtime SSE Handling
+
+    @MainActor
+    public func handleRealtimeEvent(_ event: RealtimeEvent) {
+        var parsedTaskId: Int64?
+        if let data = event.data.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let num = json["task_id"] as? NSNumber {
+            parsedTaskId = num.int64Value
+        }
+
+        switch event.type {
+        case "task:updated", "task:activity_created":
+            if let taskId = parsedTaskId {
+                pendingRealtimeRefresh[taskId]?.cancel()
+                let eventType = event.type
+                pendingRealtimeRefresh[taskId] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    guard let self = self, !Task.isCancelled else { return }
+                    do {
+                        let updated = try await self.apiClient.getTask(id: taskId)
+                        if let idx = self.tasks.firstIndex(where: { $0.id == taskId }) {
+                            self.tasks[idx] = updated
+                        }
+                        if self.selectedTaskForDetail?.id == taskId {
+                            self.selectedTaskForDetail = updated
+                            if eventType == "task:activity_created" {
+                                await self.loadActivities(for: taskId)
+                            }
+                            if eventType == "task:updated" {
+                                await self.loadComments(for: taskId)
+                            }
+                        }
+                        SharedWidgetDataManager.shared.syncWithTaskList(self.tasks)
+                    } catch {
+                        if !error.isTaskOrURLCancelled {
+                            AppLogger.warn("Failed realtime refresh for task #\(taskId)", error: error, category: .sse)
+                        }
+                    }
+                    self.pendingRealtimeRefresh.removeValue(forKey: taskId)
+                }
+            } else {
+                scheduleDebouncedListRefresh()
+            }
+
+        case "task:deleted":
+            if let taskId = parsedTaskId {
+                self.tasks.removeAll { $0.id == taskId }
+                if self.selectedTaskForDetail?.id == taskId {
+                    self.selectedTaskForDetail = nil
+                }
+                SharedWidgetDataManager.shared.syncWithTaskList(self.tasks)
+                Task { @MainActor [weak self] in
+                    await self?.loadTaskMetrics()
+                }
+            } else {
+                scheduleDebouncedListRefresh()
+            }
+
+        case "task:created", "task:recurrence_created":
+            scheduleDebouncedListRefresh(includeRecurring: event.type == "task:recurrence_created")
+
+        default:
+            break
+        }
+    }
+
+    @MainActor
+    private func scheduleDebouncedListRefresh(includeRecurring: Bool = false) {
+        pendingListRefreshTask?.cancel()
+        pendingListRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard let self = self, !Task.isCancelled else { return }
+            await self.loadTasks(reset: true)
+            if includeRecurring {
+                await self.loadRecurringTasks()
+            }
         }
     }
 }

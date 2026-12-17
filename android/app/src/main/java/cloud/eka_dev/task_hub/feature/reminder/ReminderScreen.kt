@@ -33,6 +33,7 @@ import cloud.eka_dev.task_hub.core.designsystem.*
 import cloud.eka_dev.task_hub.core.model.*
 import cloud.eka_dev.task_hub.core.network.ApiClient
 import cloud.eka_dev.task_hub.core.network.SSEClient
+import cloud.eka_dev.task_hub.core.network.SSEEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -95,7 +96,6 @@ class ReminderViewModel(
     init {
         loadReminders()
         loadTasks()
-        listenToAlerts()
     }
 
     fun setSelectedStatus(status: String?) {
@@ -128,14 +128,10 @@ class ReminderViewModel(
         }
     }
 
-    private fun listenToAlerts() {
-        viewModelScope.launch {
-            sseClient.events.collect { event ->
-                if (event.data.contains("reminder") || event.type?.contains("reminder") == true) {
-                    _activeAlert.value = "Pengingat Baru Diterima: ${event.data}"
-                    loadReminders()
-                }
-            }
+    fun onRealtimeEvent(event: SSEEvent) {
+        if (event.data.contains("reminder") || event.type?.contains("reminder") == true) {
+            _activeAlert.value = "Pengingat Baru Diterima: ${event.data}"
+            loadReminders()
         }
     }
 

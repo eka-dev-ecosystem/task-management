@@ -38,6 +38,7 @@ fun AuthScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val hostActivity = LocalAppActivity.current
 
     LaunchedEffect(state) {
         if (state is AuthState.Authenticated) {
@@ -176,7 +177,7 @@ fun AuthScreen(
             AppButton(
                 text = stringResource(R.string.sign_in_google),
                 onClick = {
-                    val activityContext = context.findActivity() ?: context
+                    val activityContext = hostActivity ?: context.findActivity() ?: context
                     viewModel.signInWithGoogle(activityContext, BuildConfig.GOOGLE_WEB_CLIENT_ID)
                 },
                 isLoading = state is AuthState.Loading,

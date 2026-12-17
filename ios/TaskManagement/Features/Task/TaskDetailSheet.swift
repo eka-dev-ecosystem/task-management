@@ -26,7 +26,9 @@ public struct TaskDetailSheet: View {
     }
 
     private var currentTask: TaskItem {
-        viewModel.tasks.first(where: { $0.id == task.id }) ?? task
+        viewModel.tasks.first(where: { $0.id == task.id })
+            ?? (viewModel.selectedTaskForDetail?.id == task.id ? viewModel.selectedTaskForDetail : nil)
+            ?? task
     }
 
     public init(task: TaskItem, viewModel: TaskViewModel) {
@@ -1062,7 +1064,9 @@ public struct EditTaskSheet: View {
     @State private var selectedSubtaskId: Int64? = nil
 
     private var currentTask: TaskItem {
-        viewModel.tasks.first(where: { $0.id == task.id }) ?? task
+        viewModel.tasks.first(where: { $0.id == task.id })
+            ?? (viewModel.selectedTaskForDetail?.id == task.id ? viewModel.selectedTaskForDetail : nil)
+            ?? task
     }
 
     public init(

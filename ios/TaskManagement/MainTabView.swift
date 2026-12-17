@@ -8,6 +8,7 @@ public struct MainTabView: View {
     @State private var reminderViewModel = ReminderViewModel()
     @State private var alarmManager = ActiveAlarmManager.shared
     @State private var selectedTab: Int = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(authViewModel: AuthViewModel) {
         self.authViewModel = authViewModel
@@ -47,6 +48,7 @@ public struct MainTabView: View {
                     .tag(4)
 
                 ProfileView(onSignOut: {
+                    alarmManager.stopGlobalListener()
                     authViewModel.signOut()
                 })
                 .tabItem {
@@ -60,7 +62,19 @@ public struct MainTabView: View {
             AlarmRingingOverlayView(alarmManager: alarmManager)
         }
         .onAppear {
+            let vm = taskViewModel
+            alarmManager.onTaskEvent = { event in
+                vm.handleRealtimeEvent(event)
+            }
             alarmManager.startGlobalListener()
+        }
+        .onDisappear {
+            alarmManager.stopGlobalListener()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                alarmManager.ensureConnected()
+            }
         }
         .onOpenURL { url in
             handleDeepLink(url)
