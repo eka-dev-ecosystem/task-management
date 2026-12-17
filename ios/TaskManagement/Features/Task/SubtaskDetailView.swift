@@ -352,6 +352,8 @@ public struct SubtaskDetailView: View {
                         .font(.system(size: 14, weight: .medium))
                 }
                 .tint(AppColors.primary)
+                .disabled(subtask.isCancelled)
+                .opacity(subtask.isCancelled ? 0.5 : 1.0)
 
                 if !isRecurring {
                     Toggle(isOn: $hasDueDate.animation()) {

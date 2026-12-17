@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.eka_dev.task_hub.R
@@ -38,6 +39,7 @@ import cloud.eka_dev.task_hub.core.model.Project
 import cloud.eka_dev.task_hub.core.model.Subtask
 import cloud.eka_dev.task_hub.core.model.Task
 import cloud.eka_dev.task_hub.core.model.TaskActivity
+import cloud.eka_dev.task_hub.core.model.TaskComment
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,6 +54,13 @@ fun TaskDetailBottomSheet(
     var selectedTab by remember { mutableIntStateOf(0) }
     var newNoteText by remember { mutableStateOf("") }
     var showEditDialog by remember { mutableStateOf(false) }
+    val openCommentsCount = uiState.taskComments.count { !it.isResolved }
+
+    LaunchedEffect(task.id) {
+        if (uiState.taskComments.isEmpty()) {
+            viewModel.loadComments(task.id)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -120,33 +129,61 @@ fun TaskDetailBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FilterChip(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(stringResource(R.string.tab_details_subtasks)) },
+                    leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    label = { Text(stringResource(R.string.tab_details_subtasks), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp) },
                     modifier = Modifier.weight(1f)
                 )
 
                 FilterChip(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    leadingIcon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(Icons.Default.Comment, contentDescription = null, modifier = Modifier.size(15.dp)) },
                     label = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(R.string.tab_activity_logs))
+                            Text(stringResource(R.string.tab_comments), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                            if (openCommentsCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = BrandPrimary.copy(alpha = 0.2f),
+                                    modifier = Modifier.size(16.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            "$openCommentsCount",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = BrandPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+
+                FilterChip(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    leadingIcon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.tab_activity_logs), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                             if (uiState.taskActivities.isNotEmpty()) {
                                 Surface(
                                     shape = CircleShape,
                                     color = BrandPrimary.copy(alpha = 0.2f),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             "${uiState.taskActivities.size}",
-                                            fontSize = 10.sp,
+                                            fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = BrandPrimary
                                         )
@@ -162,10 +199,26 @@ fun TaskDetailBottomSheet(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Tab Content
-            if (selectedTab == 0) {
-                DetailTabContent(task = currentTask, viewModel = viewModel, onTaskDeleted = onDismiss)
-            } else {
-                ActivityLogsTabContent(
+            when (selectedTab) {
+                0 -> DetailTabContent(task = currentTask, viewModel = viewModel, onTaskDeleted = onDismiss)
+                1 -> CommentsTabContent(
+                    task = currentTask,
+                    comments = uiState.taskComments,
+                    isLoading = uiState.isLoadingComments,
+                    onAddComment = { content, subtaskId ->
+                        viewModel.addComment(currentTask.id, content, subtaskId)
+                    },
+                    onUpdateComment = { commentId, content ->
+                        viewModel.updateComment(currentTask.id, commentId, content)
+                    },
+                    onResolveComment = { commentId, isResolved ->
+                        viewModel.resolveComment(currentTask.id, commentId, isResolved)
+                    },
+                    onDeleteComment = { commentId ->
+                        viewModel.deleteComment(currentTask.id, commentId)
+                    }
+                )
+                else -> ActivityLogsTabContent(
                     task = currentTask,
                     activities = uiState.taskActivities,
                     isLoading = uiState.isLoadingActivities,
@@ -888,6 +941,448 @@ private fun DetailTabContent(
 }
 
 @Composable
+private fun CommentsTabContent(
+    task: Task,
+    comments: List<TaskComment>,
+    isLoading: Boolean,
+    onAddComment: (content: String, subtaskId: Long?) -> Unit,
+    onUpdateComment: (commentId: Long, content: String) -> Unit,
+    onResolveComment: (commentId: Long, isResolved: Boolean) -> Unit,
+    onDeleteComment: (commentId: Long) -> Unit
+) {
+    var newCommentText by remember { mutableStateOf("") }
+    var selectedSubtaskId by remember { mutableStateOf<Long?>(null) }
+    var showSubtaskMenu by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("all") } // all, open, resolved
+    var commentToDelete by remember { mutableStateOf<TaskComment?>(null) }
+
+    val openCount = comments.count { !it.isResolved }
+    val resolvedCount = comments.size - openCount
+    val filteredComments = when (filter) {
+        "open" -> comments.filter { !it.isResolved }
+        "resolved" -> comments.filter { it.isResolved }
+        else -> comments
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+    ) {
+        // Comment Composer
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BrandPrimary.copy(alpha = 0.08f))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (task.subtasks.isNotEmpty()) {
+                Box {
+                    val selectedTitle = selectedSubtaskId?.let { sid ->
+                        task.subtasks.find { it.id == sid }?.title
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showSubtaskMenu = true }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Default.Checklist,
+                                    contentDescription = null,
+                                    tint = if (selectedSubtaskId != null) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = selectedTitle ?: stringResource(R.string.link_subtask_optional),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (selectedSubtaskId != null) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showSubtaskMenu,
+                        onDismissRequest = { showSubtaskMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.no_subtask_link), fontSize = 13.sp) },
+                            onClick = {
+                                selectedSubtaskId = null
+                                showSubtaskMenu = false
+                            }
+                        )
+                        task.subtasks.forEach { st ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        st.title,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                onClick = {
+                                    selectedSubtaskId = st.id
+                                    showSubtaskMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                OutlinedTextField(
+                    value = newCommentText,
+                    onValueChange = { newCommentText = it },
+                    placeholder = { Text(stringResource(R.string.comment_placeholder), fontSize = 12.sp) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        onAddComment(newCommentText, selectedSubtaskId)
+                        newCommentText = ""
+                        selectedSubtaskId = null
+                    },
+                    enabled = newCommentText.isNotBlank(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary)
+                ) {
+                    Icon(
+                        Icons.Default.Send,
+                        contentDescription = stringResource(R.string.post_comment),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Filter Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = filter == "all",
+                onClick = { filter = "all" },
+                label = { Text("${stringResource(R.string.filter_all_comments)} (${comments.size})", fontSize = 11.sp) }
+            )
+            FilterChip(
+                selected = filter == "open",
+                onClick = { filter = "open" },
+                label = { Text("${stringResource(R.string.filter_open_comments)} ($openCount)", fontSize = 11.sp) }
+            )
+            FilterChip(
+                selected = filter == "resolved",
+                onClick = { filter = "resolved" },
+                label = { Text("${stringResource(R.string.filter_resolved_comments)} ($resolvedCount)", fontSize = 11.sp) }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (isLoading && comments.isEmpty()) {
+            TaskListSkeleton(count = 2)
+        } else if (filteredComments.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.Comment,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(34.dp)
+                )
+                Text(
+                    text = if (comments.isEmpty()) {
+                        stringResource(R.string.comments_empty)
+                    } else {
+                        stringResource(R.string.comments_empty_filtered)
+                    },
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+            ) {
+                itemsIndexed(filteredComments, key = { _, item -> item.id }) { _, comment ->
+                    TaskCommentCard(
+                        comment = comment,
+                        fallbackSubtaskTitle = comment.subtaskId?.let { sid ->
+                            task.subtasks.find { it.id == sid }?.title
+                        },
+                        onToggleResolve = { onResolveComment(comment.id, !comment.isResolved) },
+                        onSaveEdit = { nextContent -> onUpdateComment(comment.id, nextContent) },
+                        onRequestDelete = { commentToDelete = comment }
+                    )
+                }
+            }
+        }
+    }
+
+    if (commentToDelete != null) {
+        val target = commentToDelete!!
+        AlertDialog(
+            onDismissRequest = { commentToDelete = null },
+            title = { Text(stringResource(R.string.delete_comment_confirm_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.delete_comment_confirm_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteComment(target.id)
+                        commentToDelete = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(stringResource(R.string.delete_comment), fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { commentToDelete = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TaskCommentCard(
+    comment: TaskComment,
+    fallbackSubtaskTitle: String?,
+    onToggleResolve: () -> Unit,
+    onSaveEdit: (String) -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    var isEditing by remember(comment.id) { mutableStateOf(false) }
+    var editText by remember(comment.id, comment.content) { mutableStateOf(comment.content) }
+    val resolvedColor = Color(0xFF10B981)
+    val cardBg = if (comment.isResolved) {
+        resolvedColor.copy(alpha = 0.08f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(cardBg)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                val stTitle = comment.subtaskTitle ?: fallbackSubtaskTitle
+                if (!stTitle.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = BrandPrimary.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Checklist,
+                                contentDescription = null,
+                                tint = BrandPrimary,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Text(
+                                text = stTitle,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (comment.isResolved) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = resolvedColor.copy(alpha = 0.16f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = resolvedColor,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.comment_resolved_badge),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = resolvedColor
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = comment.createdAt.take(16).replace("T", " "),
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (isEditing) {
+            OutlinedTextField(
+                value = editText,
+                onValueChange = { editText = it },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 5
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = {
+                        editText = comment.content
+                        isEditing = false
+                    }
+                ) {
+                    Text(stringResource(R.string.cancel), fontSize = 12.sp)
+                }
+                Button(
+                    onClick = {
+                        onSaveEdit(editText)
+                        isEditing = false
+                    },
+                    enabled = editText.isNotBlank(),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(stringResource(R.string.save), fontSize = 12.sp)
+                }
+            }
+        } else {
+            FlexMarkdownView(content = comment.content, compact = true)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onToggleResolve,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = if (comment.isResolved) Icons.Default.Undo else Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = if (comment.isResolved) MaterialTheme.colorScheme.onSurfaceVariant else resolvedColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (comment.isResolved) {
+                            stringResource(R.string.reopen_comment)
+                        } else {
+                            stringResource(R.string.resolve_comment)
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (comment.isResolved) MaterialTheme.colorScheme.onSurfaceVariant else resolvedColor
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            editText = comment.content
+                            isEditing = true
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = stringResource(R.string.edit_comment),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onRequestDelete,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.delete_comment),
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActivityLogsTabContent(
     task: Task,
     activities: List<TaskActivity>,
@@ -1323,7 +1818,11 @@ fun EditSubtaskDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.subtask_skippable), fontSize = 13.sp)
-                    Switch(checked = isSkippable, onCheckedChange = { isSkippable = it })
+                    Switch(
+                        checked = isSkippable,
+                        onCheckedChange = { isSkippable = it },
+                        enabled = !subtask.isCancelled
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

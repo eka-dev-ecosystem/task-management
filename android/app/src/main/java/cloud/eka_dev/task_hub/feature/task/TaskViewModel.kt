@@ -23,6 +23,8 @@ data class TaskUiState(
     val selectedTask: Task? = null,
     val taskActivities: List<TaskActivity> = emptyList(),
     val isLoadingActivities: Boolean = false,
+    val taskComments: List<TaskComment> = emptyList(),
+    val isLoadingComments: Boolean = false,
     val projects: List<Project> = emptyList(),
     val statusMetrics: TaskStatusMetrics? = null,
     val selectedTab: Int = 0, // 0 = Tasks, 1 = Recurring Templates
@@ -587,9 +589,14 @@ class TaskViewModel(private val apiClient: ApiClient) : ViewModel() {
     }
 
     fun selectTask(task: Task?) {
-        _uiState.value = _uiState.value.copy(selectedTask = task, taskActivities = emptyList())
+        _uiState.value = _uiState.value.copy(
+            selectedTask = task,
+            taskActivities = emptyList(),
+            taskComments = emptyList()
+        )
         if (task != null) {
             loadActivities(task.id)
+            loadComments(task.id)
         }
     }
 
@@ -660,6 +667,100 @@ class TaskViewModel(private val apiClient: ApiClient) : ViewModel() {
             } catch (e: Exception) {
                 // handle error
             }
+        }
+    }
+
+    // ==========================================
+    // Task Comments
+    // ==========================================
+
+    fun loadComments(taskId: Long) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingComments = true)
+            try {
+                val res = apiClient.apiService.getTaskComments(taskId)
+                if (res.success && res.data != null) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingComments = false,
+                        taskComments = res.data
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(isLoadingComments = false)
+                }
+            } catch (_: Exception) {
+                _uiState.value = _uiState.value.copy(isLoadingComments = false)
+            }
+        }
+    }
+
+    fun addComment(taskId: Long, content: String, subtaskId: Long? = null) {
+        if (content.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val res = apiClient.apiService.createTaskComment(
+                    taskId,
+                    CreateTaskCommentRequest(content = content.trim(), subtaskId = subtaskId)
+                )
+                if (res.success && res.data != null) {
+                    _uiState.value = _uiState.value.copy(
+                        taskComments = _uiState.value.taskComments + res.data
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun updateComment(taskId: Long, commentId: Long, content: String) {
+        if (content.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val res = apiClient.apiService.updateTaskComment(
+                    taskId,
+                    commentId,
+                    UpdateTaskCommentRequest(content = content.trim())
+                )
+                if (res.success && res.data != null) {
+                    val updated = res.data
+                    _uiState.value = _uiState.value.copy(
+                        taskComments = _uiState.value.taskComments.map {
+                            if (it.id == commentId) updated else it
+                        }
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun resolveComment(taskId: Long, commentId: Long, isResolved: Boolean) {
+        viewModelScope.launch {
+            try {
+                val res = apiClient.apiService.resolveTaskComment(
+                    taskId,
+                    commentId,
+                    ResolveTaskCommentRequest(isResolved = isResolved)
+                )
+                if (res.success && res.data != null) {
+                    val updated = res.data
+                    _uiState.value = _uiState.value.copy(
+                        taskComments = _uiState.value.taskComments.map {
+                            if (it.id == commentId) updated else it
+                        }
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun deleteComment(taskId: Long, commentId: Long) {
+        viewModelScope.launch {
+            try {
+                val res = apiClient.apiService.deleteTaskComment(taskId, commentId)
+                if (res.success) {
+                    _uiState.value = _uiState.value.copy(
+                        taskComments = _uiState.value.taskComments.filterNot { it.id == commentId }
+                    )
+                }
+            } catch (_: Exception) {}
         }
     }
 

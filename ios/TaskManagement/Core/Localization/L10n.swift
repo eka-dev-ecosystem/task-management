@@ -135,7 +135,22 @@ public enum L10n {
         public static var focusToggle: String { "tasks.focusToggle".localized }
         public static var unfocusToggle: String { "tasks.unfocusToggle".localized }
         public static var tabDetails: String { "tasks.tabDetails".localized }
+        public static var tabComments: String { "tasks.tabComments".localized }
         public static var tabActivities: String { "tasks.tabActivities".localized }
+        public static var commentsEmpty: String { "tasks.commentsEmpty".localized }
+        public static var commentsEmptyFiltered: String { "tasks.commentsEmptyFiltered".localized }
+        public static var commentPlaceholder: String { "tasks.commentPlaceholder".localized }
+        public static var postComment: String { "tasks.postComment".localized }
+        public static var linkSubtaskOptional: String { "tasks.linkSubtaskOptional".localized }
+        public static var noSubtaskLink: String { "tasks.noSubtaskLink".localized }
+        public static var filterAllComments: String { "tasks.filterAllComments".localized }
+        public static var filterOpenComments: String { "tasks.filterOpenComments".localized }
+        public static var filterResolvedComments: String { "tasks.filterResolvedComments".localized }
+        public static var resolveComment: String { "tasks.resolveComment".localized }
+        public static var reopenComment: String { "tasks.reopenComment".localized }
+        public static var commentResolvedBadge: String { "tasks.commentResolvedBadge".localized }
+        public static var deleteCommentConfirmTitle: String { "tasks.deleteCommentConfirmTitle".localized }
+        public static var deleteCommentConfirmMessage: String { "tasks.deleteCommentConfirmMessage".localized }
         public static var postNotePlaceholder: String { "tasks.postNotePlaceholder".localized }
         public static var send: String { "tasks.send".localized }
         public static var loadingLogs: String { "tasks.loadingLogs".localized }

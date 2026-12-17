@@ -183,7 +183,11 @@ fun SubtaskDetailBottomSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(stringResource(R.string.subtask_skippable), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Switch(checked = editSkippable, onCheckedChange = { editSkippable = it })
+                                Switch(
+                                    checked = editSkippable,
+                                    onCheckedChange = { editSkippable = it },
+                                    enabled = !subtask.isCancelled
+                                )
                             }
 
                             if (!task.isRecurring) {

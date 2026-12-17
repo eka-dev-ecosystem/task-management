@@ -81,7 +81,8 @@ data class Task(
     @SerialName("progress_percent") val progressPercent: Int = 0,
     @SerialName("is_recurring") val isRecurring: Boolean = false,
     @SerialName("recurrence_pattern") val recurrencePattern: String? = null,
-    @SerialName("recurring_task_id") val recurringTaskId: Long? = null
+    @SerialName("recurring_task_id") val recurringTaskId: Long? = null,
+    @SerialName("open_comments_count") val openCommentsCount: Int = 0
 )
 
 @Serializable
@@ -240,6 +241,36 @@ data class TaskActivity(
 data class CreateTaskActivityRequest(
     val description: String,
     @SerialName("activity_type") val activityType: String? = null
+)
+
+@Serializable
+data class TaskComment(
+    val id: Long,
+    @SerialName("task_id") val taskId: Long,
+    @SerialName("subtask_id") val subtaskId: Long? = null,
+    @SerialName("subtask_title") val subtaskTitle: String? = null,
+    @SerialName("user_id") val userId: String,
+    val content: String,
+    @SerialName("is_resolved") val isResolved: Boolean = false,
+    @SerialName("resolved_at") val resolvedAt: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String
+)
+
+@Serializable
+data class CreateTaskCommentRequest(
+    val content: String,
+    @SerialName("subtask_id") val subtaskId: Long? = null
+)
+
+@Serializable
+data class UpdateTaskCommentRequest(
+    val content: String
+)
+
+@Serializable
+data class ResolveTaskCommentRequest(
+    @SerialName("is_resolved") val isResolved: Boolean
 )
 
 @Serializable

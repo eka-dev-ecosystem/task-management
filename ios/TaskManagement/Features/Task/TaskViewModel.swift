@@ -16,6 +16,8 @@ public final class TaskViewModel {
     public var statusMetrics: TaskStatusMetrics? = nil
     public var taskActivities: [TaskActivity] = []
     public var isLoadingActivities = false
+    public var taskComments: [TaskComment] = []
+    public var isLoadingComments = false
     public var selectedTaskForDetail: TaskItem? = nil
 
     // MARK: - Recurring Task Templates State
@@ -824,6 +826,105 @@ public final class TaskViewModel {
             AppLogger.error(
                 "Failed to add task activity note", error: error, category: .task,
                 metadata: ["taskId": taskId])
+            self.errorMessage = L10n.Errors.message(for: error)
+        }
+    }
+
+    @MainActor
+    public func loadComments(for taskId: Int64) async {
+        isLoadingComments = true
+        do {
+            self.taskComments = try await apiClient.getTaskComments(taskId: taskId)
+            AppLogger.debug(
+                "Task comments loaded", category: .task,
+                metadata: ["taskId": taskId, "count": taskComments.count])
+        } catch {
+            if error.isTaskOrURLCancelled {
+                AppLogger.debug("Task comments load cancelled", category: .task)
+            } else {
+                AppLogger.warn(
+                    "Failed to load task comments",
+                    error: error,
+                    category: .task,
+                    metadata: ["taskId": taskId])
+                self.errorMessage = L10n.Errors.message(for: error)
+            }
+        }
+        isLoadingComments = false
+    }
+
+    @MainActor
+    public func addComment(taskId: Int64, content: String, subtaskId: Int64? = nil) async {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            let created = try await apiClient.createTaskComment(
+                taskId: taskId,
+                req: CreateTaskCommentRequest(content: trimmed, subtaskId: subtaskId)
+            )
+            AppLogger.success("Task comment created", category: .task, metadata: ["taskId": taskId])
+            self.taskComments.append(created)
+        } catch {
+            if error.isTaskOrURLCancelled { return }
+            AppLogger.error(
+                "Failed to add task comment", error: error, category: .task,
+                metadata: ["taskId": taskId])
+            self.errorMessage = L10n.Errors.message(for: error)
+        }
+    }
+
+    @MainActor
+    public func updateComment(taskId: Int64, commentId: Int64, content: String) async {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            let updated = try await apiClient.updateTaskComment(
+                taskId: taskId,
+                commentId: commentId,
+                req: UpdateTaskCommentRequest(content: trimmed)
+            )
+            if let idx = self.taskComments.firstIndex(where: { $0.id == commentId }) {
+                self.taskComments[idx] = updated
+            }
+        } catch {
+            if error.isTaskOrURLCancelled { return }
+            AppLogger.error(
+                "Failed to update task comment", error: error, category: .task,
+                metadata: ["taskId": taskId, "commentId": commentId])
+            self.errorMessage = L10n.Errors.message(for: error)
+        }
+    }
+
+    @MainActor
+    public func resolveComment(taskId: Int64, commentId: Int64, isResolved: Bool) async {
+        do {
+            let updated = try await apiClient.resolveTaskComment(
+                taskId: taskId,
+                commentId: commentId,
+                isResolved: isResolved
+            )
+            if let idx = self.taskComments.firstIndex(where: { $0.id == commentId }) {
+                self.taskComments[idx] = updated
+            }
+        } catch {
+            if error.isTaskOrURLCancelled { return }
+            AppLogger.error(
+                "Failed to resolve task comment", error: error, category: .task,
+                metadata: ["taskId": taskId, "commentId": commentId])
+            self.errorMessage = L10n.Errors.message(for: error)
+        }
+    }
+
+    @MainActor
+    public func deleteComment(taskId: Int64, commentId: Int64) async {
+        do {
+            try await apiClient.deleteTaskComment(taskId: taskId, commentId: commentId)
+            self.taskComments.removeAll { $0.id == commentId }
+        } catch {
+            if error.isTaskOrURLCancelled { return }
+            AppLogger.error(
+                "Failed to delete task comment", error: error, category: .task,
+                metadata: ["taskId": taskId, "commentId": commentId])
             self.errorMessage = L10n.Errors.message(for: error)
         }
     }

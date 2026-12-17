@@ -13,6 +13,17 @@ public struct TaskDetailSheet: View {
     @State private var selectedSubtaskId: Int64? = nil
     @State private var isDescriptionExpanded = false
     @State private var showReorderSheet = false
+    @State private var newCommentText = ""
+    @State private var isPostingComment = false
+    @State private var selectedCommentSubtaskId: Int64? = nil
+    @State private var commentFilter: String = "all"
+    @State private var editingCommentId: Int64? = nil
+    @State private var editingCommentText = ""
+    @State private var commentToDelete: TaskComment? = nil
+
+    private var openCommentsCount: Int {
+        viewModel.taskComments.filter { !$0.isResolved }.count
+    }
 
     private var currentTask: TaskItem {
         viewModel.tasks.first(where: { $0.id == task.id }) ?? task
@@ -109,12 +120,21 @@ public struct TaskDetailSheet: View {
                     }
 
                     TabSegmentButton(
-                        title: L10n.Tasks.tabActivities,
-                        icon: "clock.arrow.circlepath",
-                        badgeCount: viewModel.taskActivities.count,
+                        title: L10n.Tasks.tabComments,
+                        icon: "bubble.left.and.bubble.right",
+                        badgeCount: openCommentsCount,
                         isSelected: selectedTab == 1
                     ) {
                         selectedTab = 1
+                    }
+
+                    TabSegmentButton(
+                        title: L10n.Tasks.tabActivities,
+                        icon: "clock.arrow.circlepath",
+                        badgeCount: viewModel.taskActivities.count,
+                        isSelected: selectedTab == 2
+                    ) {
+                        selectedTab = 2
                     }
                 }
                 .padding(.horizontal, 16)
@@ -124,6 +144,8 @@ public struct TaskDetailSheet: View {
                 // Content
                 if selectedTab == 0 {
                     detailContentView
+                } else if selectedTab == 1 {
+                    commentsTabView
                 } else {
                     activityTimelineView
                 }
@@ -188,7 +210,29 @@ public struct TaskDetailSheet: View {
                 SubtaskDetailView(taskId: currentTask.id, subtaskId: subtaskId, viewModel: viewModel)
             }
             .task {
-                await viewModel.loadActivities(for: task.id)
+                viewModel.taskComments = []
+                async let acts: Void = viewModel.loadActivities(for: task.id)
+                async let cmts: Void = viewModel.loadComments(for: task.id)
+                _ = await (acts, cmts)
+            }
+            .alert(
+                L10n.Tasks.deleteCommentConfirmTitle,
+                isPresented: Binding(
+                    get: { commentToDelete != nil },
+                    set: { if !$0 { commentToDelete = nil } }
+                )
+            ) {
+                Button(L10n.General.cancel, role: .cancel) { commentToDelete = nil }
+                Button(L10n.General.delete, role: .destructive) {
+                    if let c = commentToDelete {
+                        commentToDelete = nil
+                        Task {
+                            await viewModel.deleteComment(taskId: currentTask.id, commentId: c.id)
+                        }
+                    }
+                }
+            } message: {
+                Text(L10n.Tasks.deleteCommentConfirmMessage)
             }
         }
     }
@@ -522,6 +566,336 @@ public struct TaskDetailSheet: View {
             isPostingNote = false
         }
     }
+
+    // MARK: - Tab 2: Generic Comments
+    private var filteredComments: [TaskComment] {
+        switch commentFilter {
+        case "open":
+            return viewModel.taskComments.filter { !$0.isResolved }
+        case "resolved":
+            return viewModel.taskComments.filter { $0.isResolved }
+        default:
+            return viewModel.taskComments
+        }
+    }
+
+    private var commentsTabView: some View {
+        let subtasks = currentTask.subtasks ?? []
+        let allCount = viewModel.taskComments.count
+        let openCount = viewModel.taskComments.filter { !$0.isResolved }.count
+        let resolvedCount = allCount - openCount
+
+        return VStack(spacing: 0) {
+            // Comment Composer
+            VStack(alignment: .leading, spacing: 8) {
+                if !subtasks.isEmpty {
+                    Menu {
+                        Button(L10n.Tasks.noSubtaskLink) {
+                            selectedCommentSubtaskId = nil
+                        }
+                        ForEach(subtasks) { st in
+                            Button(st.title) {
+                                selectedCommentSubtaskId = st.id
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checklist")
+                                .font(.system(size: 11, weight: .semibold))
+                            let selectedTitle = selectedCommentSubtaskId.flatMap { sid in
+                                subtasks.first(where: { $0.id == sid })?.title
+                            }
+                            Text(selectedTitle ?? L10n.Tasks.linkSubtaskOptional)
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundColor(selectedCommentSubtaskId == nil ? .secondary : AppColors.primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color(.secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField(L10n.Tasks.commentPlaceholder, text: $newCommentText, axis: .vertical)
+                        .font(.system(size: 13))
+                        .lineLimit(2...5)
+                        .padding(10)
+                        .background(Color(.secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                    Button(action: {
+                        postNewComment()
+                    }) {
+                        HStack(spacing: 4) {
+                            if isPostingComment {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(systemName: "paperplane.fill")
+                                    .font(.system(size: 12))
+                            }
+                            Text(L10n.Tasks.postComment)
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(newCommentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary.opacity(0.3) : AppColors.primary)
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .disabled(newCommentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPostingComment)
+                }
+            }
+            .padding(12)
+            .background(Color(.tertiarySystemGroupedBackground))
+
+            // Filter Pills
+            HStack(spacing: 8) {
+                commentFilterChip(id: "all", label: "\(L10n.Tasks.filterAllComments) (\(allCount))")
+                commentFilterChip(id: "open", label: "\(L10n.Tasks.filterOpenComments) (\(openCount))")
+                commentFilterChip(id: "resolved", label: "\(L10n.Tasks.filterResolvedComments) (\(resolvedCount))")
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color(.systemGroupedBackground))
+
+            // Comments List
+            if viewModel.isLoadingComments && viewModel.taskComments.isEmpty {
+                TaskListSkeleton(count: 3)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                Spacer()
+            } else if filteredComments.isEmpty {
+                Spacer()
+                VStack(spacing: 10) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .font(.system(size: 36))
+                        .foregroundColor(Color.secondary.opacity(0.5))
+                    Text(allCount == 0 ? L10n.Tasks.commentsEmpty : L10n.Tasks.commentsEmptyFiltered)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(filteredComments) { comment in
+                            TaskCommentCardView(
+                                comment: comment,
+                                fallbackSubtaskTitle: comment.subtaskId.flatMap { sid in
+                                    subtasks.first(where: { $0.id == sid })?.title
+                                },
+                                isEditing: editingCommentId == comment.id,
+                                editingText: $editingCommentText,
+                                onToggleResolve: {
+                                    Task {
+                                        await viewModel.resolveComment(
+                                            taskId: currentTask.id,
+                                            commentId: comment.id,
+                                            isResolved: !comment.isResolved
+                                        )
+                                    }
+                                },
+                                onStartEdit: {
+                                    editingCommentId = comment.id
+                                    editingCommentText = comment.content
+                                },
+                                onCancelEdit: {
+                                    editingCommentId = nil
+                                    editingCommentText = ""
+                                },
+                                onSaveEdit: {
+                                    let nextText = editingCommentText
+                                    Task {
+                                        await viewModel.updateComment(
+                                            taskId: currentTask.id,
+                                            commentId: comment.id,
+                                            content: nextText
+                                        )
+                                        editingCommentId = nil
+                                        editingCommentText = ""
+                                    }
+                                },
+                                onRequestDelete: {
+                                    commentToDelete = comment
+                                }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+
+    @ViewBuilder
+    private func commentFilterChip(id: String, label: String) -> some View {
+        let isSelected = commentFilter == id
+        Button(action: { commentFilter = id }) {
+            Text(label)
+                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(isSelected ? AppColors.primary.opacity(0.16) : Color(.secondarySystemGroupedBackground))
+                .foregroundColor(isSelected ? AppColors.primary : .secondary)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func postNewComment() {
+        let text = newCommentText
+        let sid = selectedCommentSubtaskId
+        isPostingComment = true
+        Task {
+            await viewModel.addComment(taskId: currentTask.id, content: text, subtaskId: sid)
+            newCommentText = ""
+            selectedCommentSubtaskId = nil
+            isPostingComment = false
+        }
+    }
+}
+
+// MARK: - Comment Card Row
+struct TaskCommentCardView: View {
+    let comment: TaskComment
+    let fallbackSubtaskTitle: String?
+    let isEditing: Bool
+    @Binding var editingText: String
+    let onToggleResolve: () -> Void
+    let onStartEdit: () -> Void
+    let onCancelEdit: () -> Void
+    let onSaveEdit: () -> Void
+    let onRequestDelete: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                if let stTitle = comment.subtaskTitle ?? fallbackSubtaskTitle {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checklist")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(stTitle)
+                            .font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(AppColors.primary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(AppColors.primary.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+
+                if comment.isResolved {
+                    HStack(spacing: 3) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(L10n.Tasks.commentResolvedBadge)
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(AppColors.statusDone)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(AppColors.statusDone.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+
+                Spacer()
+
+                Text(formatCommentDate(comment.createdAt))
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+
+            if isEditing {
+                VStack(alignment: .trailing, spacing: 8) {
+                    TextField(L10n.Tasks.commentPlaceholder, text: $editingText, axis: .vertical)
+                        .font(.system(size: 13))
+                        .lineLimit(2...6)
+                        .padding(8)
+                        .background(Color(.tertiarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                    HStack(spacing: 8) {
+                        Button(L10n.General.cancel, action: onCancelEdit)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.secondary)
+                        Button(L10n.General.save, action: onSaveEdit)
+                            .font(.system(size: 12, weight: .semibold))
+                            .disabled(editingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            } else {
+                FlexMarkdownView(content: comment.content, compact: true)
+                    .opacity(comment.isResolved ? 0.7 : 1.0)
+
+                HStack(spacing: 12) {
+                    Button(action: onToggleResolve) {
+                        Label(
+                            comment.isResolved ? L10n.Tasks.reopenComment : L10n.Tasks.resolveComment,
+                            systemImage: comment.isResolved ? "arrow.uturn.backward.circle" : "checkmark.circle"
+                        )
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(comment.isResolved ? .secondary : AppColors.statusDone)
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Button(action: onStartEdit) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onRequestDelete) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
+                            .foregroundColor(AppColors.priorityUrgent)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(
+                    comment.isResolved ? AppColors.statusDone.opacity(0.25) : Color.secondary.opacity(0.12),
+                    lineWidth: 1
+                )
+        )
+    }
+
+    private func formatCommentDate(_ isoString: String) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var date = formatter.date(from: isoString)
+        if date == nil {
+            formatter.formatOptions = [.withInternetDateTime]
+            date = formatter.date(from: isoString)
+        }
+        guard let d = date else { return isoString }
+        let diff = Int(Date().timeIntervalSince(d))
+        if diff < 60 { return L10n.Tasks.relativeJustNow }
+        if diff < 3600 { return L10n.Tasks.relativeMinutesAgo(count: diff / 60) }
+        if diff < 86400 { return L10n.Tasks.relativeHoursAgo(count: diff / 3600) }
+        let dayFormat = DateFormatter()
+        dayFormat.dateFormat = "dd MMM HH:mm"
+        return dayFormat.string(from: d)
+    }
 }
 
 // MARK: - Timeline Item Row
@@ -635,7 +1009,9 @@ struct TabSegmentButton: View {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
                 if let count = badgeCount, count > 0 {
                     Text("\(count)")

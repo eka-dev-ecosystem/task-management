@@ -869,6 +869,67 @@ public struct CreateTaskActivityRequest: Codable {
     }
 }
 
+// MARK: - Task Comments (Generic Discussion & Subtask Notes)
+public struct TaskComment: Codable, Identifiable {
+    public let id: Int64
+    public let taskId: Int64
+    public let subtaskId: Int64?
+    public let subtaskTitle: String?
+    public let userId: String
+    public let content: String
+    public let isResolved: Bool
+    public let resolvedAt: String?
+    public let createdAt: String
+    public let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, content
+        case taskId = "task_id"
+        case subtaskId = "subtask_id"
+        case subtaskTitle = "subtask_title"
+        case userId = "user_id"
+        case isResolved = "is_resolved"
+        case resolvedAt = "resolved_at"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+}
+
+public struct CreateTaskCommentRequest: Codable {
+    public let content: String
+    public let subtaskId: Int64?
+
+    public init(content: String, subtaskId: Int64? = nil) {
+        self.content = content
+        self.subtaskId = subtaskId
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case content
+        case subtaskId = "subtask_id"
+    }
+}
+
+public struct UpdateTaskCommentRequest: Codable {
+    public let content: String
+
+    public init(content: String) {
+        self.content = content
+    }
+}
+
+public struct ResolveTaskCommentRequest: Codable {
+    public let isResolved: Bool
+
+    public init(isResolved: Bool) {
+        self.isResolved = isResolved
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case isResolved = "is_resolved"
+    }
+}
+
 // MARK: - Task Status Metrics
 public struct TaskStatusMetrics: Codable, Equatable, Sendable {
     public let total: Int

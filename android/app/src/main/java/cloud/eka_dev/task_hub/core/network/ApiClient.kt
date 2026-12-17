@@ -114,6 +114,35 @@ interface ApiService {
         @Body req: CreateTaskActivityRequest
     ): BaseResponse<TaskActivity>
 
+    @GET("tasks/{id}/comments")
+    suspend fun getTaskComments(@Path("id") taskId: Long): BaseResponse<List<TaskComment>>
+
+    @POST("tasks/{id}/comments")
+    suspend fun createTaskComment(
+        @Path("id") taskId: Long,
+        @Body req: CreateTaskCommentRequest
+    ): BaseResponse<TaskComment>
+
+    @PUT("tasks/{taskId}/comments/{commentId}")
+    suspend fun updateTaskComment(
+        @Path("taskId") taskId: Long,
+        @Path("commentId") commentId: Long,
+        @Body req: UpdateTaskCommentRequest
+    ): BaseResponse<TaskComment>
+
+    @POST("tasks/{taskId}/comments/{commentId}/resolve")
+    suspend fun resolveTaskComment(
+        @Path("taskId") taskId: Long,
+        @Path("commentId") commentId: Long,
+        @Body req: ResolveTaskCommentRequest
+    ): BaseResponse<TaskComment>
+
+    @DELETE("tasks/{taskId}/comments/{commentId}")
+    suspend fun deleteTaskComment(
+        @Path("taskId") taskId: Long,
+        @Path("commentId") commentId: Long
+    ): BaseResponse<Unit>
+
     // Recurring Tasks
     @GET("recurring-tasks")
     suspend fun getRecurringTasks(): BaseResponse<List<RecurringTaskItem>>

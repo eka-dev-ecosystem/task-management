@@ -638,6 +638,29 @@ public actor APIClient {
         return try await request(endpoint: "tasks/\(taskId)/activities", method: "POST", body: body)
     }
 
+    public func getTaskComments(taskId: Int64) async throws -> [TaskComment] {
+        return try await request(endpoint: "tasks/\(taskId)/comments")
+    }
+
+    public func createTaskComment(taskId: Int64, req: CreateTaskCommentRequest) async throws -> TaskComment {
+        let body = try encoder.encode(req)
+        return try await request(endpoint: "tasks/\(taskId)/comments", method: "POST", body: body)
+    }
+
+    public func updateTaskComment(taskId: Int64, commentId: Int64, req: UpdateTaskCommentRequest) async throws -> TaskComment {
+        let body = try encoder.encode(req)
+        return try await request(endpoint: "tasks/\(taskId)/comments/\(commentId)", method: "PUT", body: body)
+    }
+
+    public func resolveTaskComment(taskId: Int64, commentId: Int64, isResolved: Bool) async throws -> TaskComment {
+        let body = try encoder.encode(ResolveTaskCommentRequest(isResolved: isResolved))
+        return try await request(endpoint: "tasks/\(taskId)/comments/\(commentId)/resolve", method: "POST", body: body)
+    }
+
+    public func deleteTaskComment(taskId: Int64, commentId: Int64) async throws {
+        let _: EmptyResponse = try await request(endpoint: "tasks/\(taskId)/comments/\(commentId)", method: "DELETE")
+    }
+
     public func getProjects() async throws -> [Project] {
         return try await request(endpoint: "projects")
     }
