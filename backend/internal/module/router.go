@@ -194,6 +194,11 @@ func (r *Router) registerNotesAndTasks(api fiber.Router) {
 	tasks.Delete("/:id/subtasks/:subtaskId", taskHandler.DeleteSubtask)
 	tasks.Get("/:id/activities", taskHandler.GetActivities)
 	tasks.Post("/:id/activities", taskHandler.CreateActivity)
+	tasks.Get("/:id/comments", taskHandler.GetComments)
+	tasks.Post("/:id/comments", taskHandler.CreateComment)
+	tasks.Put("/:id/comments/:commentId", taskHandler.UpdateComment)
+	tasks.Post("/:id/comments/:commentId/resolve", taskHandler.ResolveComment)
+	tasks.Delete("/:id/comments/:commentId", taskHandler.DeleteComment)
 
 	// Recurring Tasks routes (Per-user isolated master templates)
 	recurringTasks := api.Group("/recurring-tasks")

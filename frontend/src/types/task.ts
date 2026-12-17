@@ -102,6 +102,8 @@ export interface Task {
   subtasks_completed: number
   subtasks_cancelled?: number
   progress_percent: number
+  comments?: TaskComment[]
+  open_comments_count?: number
   is_recurring?: boolean
   recurrence_pattern?: RecurrencePattern | null
   recurrence_interval?: number | null
@@ -244,4 +246,26 @@ export interface TaskActivity {
 export interface CreateTaskActivityPayload {
   description: string
   activity_type?: string
+}
+
+export interface TaskComment {
+  id: number
+  task_id: number
+  subtask_id?: number | null
+  subtask_title?: string | null
+  user_id: string
+  content: string
+  is_resolved: boolean
+  resolved_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CreateTaskCommentPayload {
+  content: string
+  subtask_id?: number | null
+}
+
+export interface UpdateTaskCommentPayload {
+  content: string
 }

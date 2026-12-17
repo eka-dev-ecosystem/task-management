@@ -21,7 +21,8 @@ export const taskKeys = {
   list: (params?: TaskFilterParams) => ['tasks', 'list', params || {}] as const,
   infinite: (params?: TaskFilterParams) => ['tasks', 'infinite', params || {}] as const,
   detail: (id: number) => ['tasks', 'detail', id] as const,
-  activities: (id: number) => ['tasks', 'activities', id] as const
+  activities: (id: number) => ['tasks', 'activities', id] as const,
+  comments: (id: number) => ['tasks', 'comments', id] as const
 }
 
 /**
@@ -969,6 +970,127 @@ export const useCreateTaskActivity = () => {
       return res.data
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: taskKeys.all })
+    },
+    onError: (err) => {
+      toast.error(err)
+    }
+  })
+}
+
+export const useTaskComments = (taskId?: number) =>
+  useQuery({
+    queryKey: taskId ? taskKeys.comments(taskId) : ['tasks', 'comments', 'null'],
+    enabled: !!taskId,
+    queryFn: async () => {
+      if (!taskId) return []
+      const res = await taskApi.getComments(taskId)
+      const { data } = res
+      return Array.isArray(data) ? data : []
+    }
+  })
+
+export const useCreateTaskComment = () => {
+  const queryClient = useQueryClient()
+  const toast = useAppToast()
+
+  return useMutation({
+    mutationFn: async ({
+      taskId,
+      content,
+      subtaskId
+    }: {
+      taskId: number
+      content: string
+      subtaskId?: number | null
+    }) => {
+      const res = await taskApi.createComment(taskId, {
+        content,
+        subtask_id: subtaskId ?? undefined
+      })
+      return res.data
+    },
+    onSuccess: (data, vars) => {
+      void data
+      queryClient.invalidateQueries({ queryKey: taskKeys.comments(vars.taskId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(vars.taskId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.all })
+    },
+    onError: (err) => {
+      toast.error(err)
+    }
+  })
+}
+
+export const useUpdateTaskComment = () => {
+  const queryClient = useQueryClient()
+  const toast = useAppToast()
+
+  return useMutation({
+    mutationFn: async ({
+      taskId,
+      commentId,
+      content
+    }: {
+      taskId: number
+      commentId: number
+      content: string
+    }) => {
+      const res = await taskApi.updateComment(taskId, commentId, { content })
+      return res.data
+    },
+    onSuccess: (data, vars) => {
+      void data
+      queryClient.invalidateQueries({ queryKey: taskKeys.comments(vars.taskId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(vars.taskId) })
+    },
+    onError: (err) => {
+      toast.error(err)
+    }
+  })
+}
+
+export const useResolveTaskComment = () => {
+  const queryClient = useQueryClient()
+  const toast = useAppToast()
+
+  return useMutation({
+    mutationFn: async ({
+      taskId,
+      commentId,
+      isResolved
+    }: {
+      taskId: number
+      commentId: number
+      isResolved: boolean
+    }) => {
+      const res = await taskApi.resolveComment(taskId, commentId, isResolved)
+      return res.data
+    },
+    onSuccess: (data, vars) => {
+      void data
+      queryClient.invalidateQueries({ queryKey: taskKeys.comments(vars.taskId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(vars.taskId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.all })
+    },
+    onError: (err) => {
+      toast.error(err)
+    }
+  })
+}
+
+export const useDeleteTaskComment = () => {
+  const queryClient = useQueryClient()
+  const toast = useAppToast()
+
+  return useMutation({
+    mutationFn: async ({ taskId, commentId }: { taskId: number; commentId: number }) => {
+      await taskApi.deleteComment(taskId, commentId)
+    },
+    onSuccess: (data, vars) => {
+      void data
+      queryClient.invalidateQueries({ queryKey: taskKeys.comments(vars.taskId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(vars.taskId) })
       queryClient.invalidateQueries({ queryKey: taskKeys.all })
     },
     onError: (err) => {

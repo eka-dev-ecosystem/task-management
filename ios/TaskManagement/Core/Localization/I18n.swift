@@ -64,11 +64,23 @@ public final class I18n {
 
     /// Lookup translation key in the active dictionary
     public func t(_ key: String, default defaultVal: String? = nil) -> String {
-        if let val = Translations.data[currentLanguage]?[key] {
+        let activeLang: AppLanguage
+        #if WIDGET_EXTENSION
+        if let saved = UserDefaults(suiteName: "group.cloud.eka-dev.task-hub")?.string(forKey: "app_language"),
+           let parsed = AppLanguage(rawValue: saved) {
+            activeLang = parsed
+        } else {
+            activeLang = currentLanguage
+        }
+        #else
+        activeLang = currentLanguage
+        #endif
+
+        if let val = Translations.data[activeLang]?[key] {
             return val
         }
         // Fallback to English dictionary if key is missing in active locale
-        if currentLanguage != .en, let fallback = Translations.data[.en]?[key] {
+        if activeLang != .en, let fallback = Translations.data[.en]?[key] {
             return fallback
         }
         return defaultVal ?? key
@@ -200,6 +212,8 @@ public enum Translations {
             "tasks.subtaskSkipped": "Skipped",
             "tasks.skipSubtask": "Skip Subtask",
             "tasks.unskipSubtask": "Reactivate Subtask",
+            "tasks.subtaskSkippable": "Skippable",
+            "tasks.subtaskMandatory": "Required",
             "tasks.subtaskDetailTitle": "Subtask Detail",
             "tasks.subtaskPosition": "Subtask %d of %d",
             "tasks.prevSubtask": "Previous",
@@ -771,6 +785,8 @@ public enum Translations {
             "tasks.subtaskSkipped": "Dilewati",
             "tasks.skipSubtask": "Lewati Subtugas",
             "tasks.unskipSubtask": "Aktifkan Kembali",
+            "tasks.subtaskSkippable": "Dapat dilewati",
+            "tasks.subtaskMandatory": "Wajib",
             "tasks.subtaskDetailTitle": "Detail Subtask",
             "tasks.subtaskPosition": "Subtask %d dari %d",
             "tasks.prevSubtask": "Sebelumnya",

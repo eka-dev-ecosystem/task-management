@@ -552,7 +552,7 @@ public struct RecurringTaskWidgetView: View {
             Spacer()
 
             if subtask.isCancelled {
-                Text(L10n.Tasks.skipSubtask)
+                Text(L10n.Tasks.subtaskSkipped)
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(Color.orange.opacity(0.85))
                     .padding(.horizontal, 4)
@@ -1336,7 +1336,7 @@ public struct CustomTaskWidgetView: View {
             Spacer()
 
             if subtask.isCancelled {
-                Text(L10n.Tasks.skipSubtask)
+                Text(L10n.Tasks.subtaskSkipped)
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(Color.orange.opacity(0.85))
                     .padding(.horizontal, 4)

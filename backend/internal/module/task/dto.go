@@ -469,11 +469,13 @@ type TaskResponse struct {
 	LastProgressNote          string            `json:"last_progress_note" db:"last_progress_note"`
 	LastProgressAt            *time.Time        `json:"last_progress_at" db:"last_progress_at"`
 	SourceNoteID              *int64            `json:"source_note_id" db:"source_note_id"`
-	Subtasks                  []SubtaskResponse `json:"subtasks"`
-	SubtasksCount             int               `json:"subtasks_count"`
-	SubtasksCompleted         int               `json:"subtasks_completed"`
-	SubtasksCancelled         int               `json:"subtasks_cancelled"`
-	ProgressPercent           int               `json:"progress_percent"`
+	Subtasks                  []SubtaskResponse     `json:"subtasks"`
+	SubtasksCount             int                   `json:"subtasks_count"`
+	SubtasksCompleted         int                   `json:"subtasks_completed"`
+	SubtasksCancelled         int                   `json:"subtasks_cancelled"`
+	ProgressPercent           int                   `json:"progress_percent"`
+	Comments                  []TaskCommentResponse `json:"comments,omitempty"`
+	OpenCommentsCount         int                   `json:"open_comments_count,omitempty"`
 	IsRecurring               bool              `json:"is_recurring" db:"is_recurring"`
 	RecurrencePattern         string            `json:"recurrence_pattern" db:"recurrence_pattern"`
 	RecurrenceInterval        int               `json:"recurrence_interval" db:"recurrence_interval"`
@@ -536,6 +538,36 @@ type ActivityDateCount struct {
 type CreateTaskActivityRequest struct {
 	ActivityType string `json:"activity_type" validate:"omitempty,max=50"`
 	Description  string `json:"description" validate:"required,min=1"`
+}
+
+// TaskCommentResponse represents a user/agent comment attached to a task or an optional subtask.
+type TaskCommentResponse struct {
+	ID           int64      `json:"id" db:"id"`
+	TaskID       int64      `json:"task_id" db:"task_id"`
+	SubtaskID    *int64     `json:"subtask_id,omitempty" db:"subtask_id"`
+	SubtaskTitle *string    `json:"subtask_title,omitempty" db:"subtask_title"`
+	UserID       string     `json:"user_id" db:"user_id"`
+	Content      string     `json:"content" db:"content"`
+	IsResolved   bool       `json:"is_resolved" db:"is_resolved"`
+	ResolvedAt   *time.Time `json:"resolved_at,omitempty" db:"resolved_at"`
+	CreatedAt    time.Time  `json:"created_at" db:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at" db:"updated_at"`
+}
+
+// CreateTaskCommentRequest payload for adding a generic comment to a task or optional subtask.
+type CreateTaskCommentRequest struct {
+	Content   string `json:"content" validate:"required,min=1"`
+	SubtaskID *int64 `json:"subtask_id,omitempty"`
+}
+
+// UpdateTaskCommentRequest payload for editing an existing comment.
+type UpdateTaskCommentRequest struct {
+	Content string `json:"content" validate:"required,min=1"`
+}
+
+// ResolveTaskCommentRequest payload for toggling a comment's resolved state.
+type ResolveTaskCommentRequest struct {
+	IsResolved bool `json:"is_resolved"`
 }
 
 // WidgetBundleResponse aggregates data for iOS Home Screen & Lock Screen widgets.

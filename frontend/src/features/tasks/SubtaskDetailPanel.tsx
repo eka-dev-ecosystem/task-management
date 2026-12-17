@@ -29,6 +29,8 @@ interface SubtaskDetailPanelProps {
     dueDate?: string | null
     isSkippable?: boolean
   }) => Promise<unknown>
+  openCommentsCount?: number
+  onOpenComments?: () => void
 }
 
 export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
@@ -44,7 +46,9 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
   onToggleComplete,
   onToggleCancel,
   onDelete,
-  onUpdate
+  onUpdate,
+  openCommentsCount = 0,
+  onOpenComments
 }) => {
   const { t, locale } = useTranslation()
 
@@ -320,6 +324,22 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
                 {subtask.is_cancelled ? t('taskDrawer.unskipSubtask') : t('taskDrawer.skipSubtask')}
               </span>
             </button>
+
+            {onOpenComments && (
+              <button
+                type="button"
+                onClick={onOpenComments}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+              >
+                <i className="pi pi-comment text-[11px]" />
+                <span>{t('taskDrawer.commentsBtn')}</span>
+                {openCommentsCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300">
+                    {openCommentsCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

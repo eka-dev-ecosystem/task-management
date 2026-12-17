@@ -336,6 +336,131 @@ func (h *Handler) CreateActivity(c *fiber.Ctx) error {
 	return response.CreatedResponse(c, result, "Task activity recorded successfully")
 }
 
+func (h *Handler) GetComments(c *fiber.Ctx) error {
+	userID, err := authMiddleware.GetUserID(c)
+	if err != nil {
+		return err
+	}
+
+	taskID, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid task ID")
+	}
+
+	unresolvedOnly := strings.EqualFold(c.Query("unresolved_only"), "true") || c.Query("unresolved_only") == "1"
+	results, err := h.service.GetComments(c.UserContext(), userID, taskID, unresolvedOnly)
+	if err != nil {
+		return err
+	}
+
+	return response.SuccessResponse(c, results, "Task comments retrieved successfully")
+}
+
+func (h *Handler) CreateComment(c *fiber.Ctx) error {
+	userID, err := authMiddleware.GetUserID(c)
+	if err != nil {
+		return err
+	}
+
+	taskID, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid task ID")
+	}
+
+	var req CreateTaskCommentRequest
+	if err := validation.Default.BindAndValidate(c, &req); err != nil {
+		return err
+	}
+
+	result, err := h.service.CreateComment(c.UserContext(), userID, taskID, req)
+	if err != nil {
+		return err
+	}
+
+	return response.CreatedResponse(c, result, "Task comment created successfully")
+}
+
+func (h *Handler) UpdateComment(c *fiber.Ctx) error {
+	userID, err := authMiddleware.GetUserID(c)
+	if err != nil {
+		return err
+	}
+
+	taskID, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid task ID")
+	}
+
+	commentID, err := strconv.ParseInt(c.Params("commentId"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid comment ID")
+	}
+
+	var req UpdateTaskCommentRequest
+	if err := validation.Default.BindAndValidate(c, &req); err != nil {
+		return err
+	}
+
+	result, err := h.service.UpdateComment(c.UserContext(), userID, taskID, commentID, req)
+	if err != nil {
+		return err
+	}
+
+	return response.SuccessResponse(c, result, "Task comment updated successfully")
+}
+
+func (h *Handler) ResolveComment(c *fiber.Ctx) error {
+	userID, err := authMiddleware.GetUserID(c)
+	if err != nil {
+		return err
+	}
+
+	taskID, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid task ID")
+	}
+
+	commentID, err := strconv.ParseInt(c.Params("commentId"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid comment ID")
+	}
+
+	var req ResolveTaskCommentRequest
+	if err := validation.Default.BindAndValidate(c, &req); err != nil {
+		return err
+	}
+
+	result, err := h.service.ResolveComment(c.UserContext(), userID, taskID, commentID, req.IsResolved)
+	if err != nil {
+		return err
+	}
+
+	return response.SuccessResponse(c, result, "Task comment resolve state updated successfully")
+}
+
+func (h *Handler) DeleteComment(c *fiber.Ctx) error {
+	userID, err := authMiddleware.GetUserID(c)
+	if err != nil {
+		return err
+	}
+
+	taskID, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid task ID")
+	}
+
+	commentID, err := strconv.ParseInt(c.Params("commentId"), 10, 64)
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid comment ID")
+	}
+
+	if err := h.service.DeleteComment(c.UserContext(), userID, taskID, commentID); err != nil {
+		return err
+	}
+
+	return response.SuccessMessageResponse(c, "Task comment deleted successfully")
+}
+
 // TriggerDueWarning is the webhook endpoint invoked by the external Asynq worker via HTTP POST.
 func (h *Handler) TriggerDueWarning(webhookSecret string) fiber.Handler {
 	return func(c *fiber.Ctx) error {

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,9 @@ type dummyTaskService struct {
 	updateSubtaskFunc   func(ctx context.Context, userID string, taskID int64, subtaskID int64, req task.UpdateSubtaskRequest) (*task.SubtaskResponse, error)
 	deleteSubtaskFunc   func(ctx context.Context, userID string, taskID int64, subtaskID int64) error
 	reorderSubtasksFunc func(ctx context.Context, userID string, taskID int64, req task.ReorderSubtasksRequest) ([]task.SubtaskResponse, error)
+	getCommentsFunc     func(ctx context.Context, userID string, taskID int64, unresolvedOnly bool) ([]task.TaskCommentResponse, error)
+	createCommentFunc   func(ctx context.Context, userID string, taskID int64, req task.CreateTaskCommentRequest) (*task.TaskCommentResponse, error)
+	resolveCommentFunc  func(ctx context.Context, userID string, taskID int64, commentID int64, isResolved bool) (*task.TaskCommentResponse, error)
 }
 
 func (d *dummyTaskService) Create(ctx context.Context, userID string, req task.CreateTaskRequest) (*task.TaskResponse, error) {
@@ -136,6 +140,27 @@ func (d *dummyTaskService) ReorderSubtasks(ctx context.Context, userID string, t
 		res = append(res, task.SubtaskResponse{ID: id, TaskID: taskID, OrderIndex: i})
 	}
 	return res, nil
+}
+
+func (d *dummyTaskService) GetComments(ctx context.Context, userID string, taskID int64, unresolvedOnly bool) ([]task.TaskCommentResponse, error) {
+	if d.getCommentsFunc != nil {
+		return d.getCommentsFunc(ctx, userID, taskID, unresolvedOnly)
+	}
+	return []task.TaskCommentResponse{}, nil
+}
+
+func (d *dummyTaskService) CreateComment(ctx context.Context, userID string, taskID int64, req task.CreateTaskCommentRequest) (*task.TaskCommentResponse, error) {
+	if d.createCommentFunc != nil {
+		return d.createCommentFunc(ctx, userID, taskID, req)
+	}
+	return &task.TaskCommentResponse{ID: 301, TaskID: taskID, SubtaskID: req.SubtaskID, Content: req.Content}, nil
+}
+
+func (d *dummyTaskService) ResolveComment(ctx context.Context, userID string, taskID int64, commentID int64, isResolved bool) (*task.TaskCommentResponse, error) {
+	if d.resolveCommentFunc != nil {
+		return d.resolveCommentFunc(ctx, userID, taskID, commentID, isResolved)
+	}
+	return &task.TaskCommentResponse{ID: commentID, TaskID: taskID, IsResolved: isResolved}, nil
 }
 
 func TestMCPService_CreateToken(t *testing.T) {
@@ -733,5 +758,91 @@ func TestMCPService_SubtaskTools(t *testing.T) {
 	}
 	if len(reorderedIDs) != 2 || reorderedIDs[0] != 202 || reorderedIDs[1] != 201 {
 		t.Fatalf("expected reorder_subtasks IDs [202 201], got %+v", reorderedIDs)
+	}
+}
+
+func TestMCPService_CommentTools(t *testing.T) {
+	ctx := context.Background()
+	testUserID := "user-uuid-comments"
+
+	tokenRepo := &mockTokenRepository{}
+	noteSvc := &dummyNoteService{}
+	taskSvc := &dummyTaskService{}
+	svc := NewService(tokenRepo, noteSvc, taskSvc, &mockTransactor{})
+
+	// 1. add_task_comment
+	var capturedSubtaskID *int64
+	var capturedContent string
+	taskSvc.createCommentFunc = func(ctx context.Context, userID string, taskID int64, req task.CreateTaskCommentRequest) (*task.TaskCommentResponse, error) {
+		capturedSubtaskID = req.SubtaskID
+		capturedContent = req.Content
+		return &task.TaskCommentResponse{
+			ID:        301,
+			TaskID:    taskID,
+			SubtaskID: req.SubtaskID,
+			Content:   req.Content,
+		}, nil
+	}
+	addResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     1,
+		Params: map[string]interface{}{
+			"name": "add_task_comment",
+			"arguments": map[string]interface{}{
+				"task_id":    10,
+				"subtask_id": 201,
+				"content":    "Button overlaps label\\n- Step 1",
+			},
+		},
+	})
+	if addResp.Error != nil {
+		t.Fatalf("add_task_comment failed: %v", addResp.Error)
+	}
+	if capturedSubtaskID == nil || *capturedSubtaskID != 201 || !strings.Contains(capturedContent, "\n- Step 1") {
+		t.Fatalf("unexpected add_task_comment args: subtask=%v content=%q", capturedSubtaskID, capturedContent)
+	}
+
+	// 2. list_task_comments with unresolved_only=true
+	var capturedUnresolved bool
+	taskSvc.getCommentsFunc = func(ctx context.Context, userID string, taskID int64, unresolvedOnly bool) ([]task.TaskCommentResponse, error) {
+		capturedUnresolved = unresolvedOnly
+		return []task.TaskCommentResponse{
+			{ID: 301, TaskID: taskID, Content: "Button overlaps label", IsResolved: false},
+		}, nil
+	}
+	listResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     2,
+		Params: map[string]interface{}{
+			"name": "list_task_comments",
+			"arguments": map[string]interface{}{
+				"task_id":         10,
+				"unresolved_only": true,
+			},
+		},
+	})
+	if listResp.Error != nil || !capturedUnresolved {
+		t.Fatalf("list_task_comments failed: err=%v unresolved=%v", listResp.Error, capturedUnresolved)
+	}
+
+	// 3. resolve_task_comment (defaults to true)
+	var capturedResolved bool
+	taskSvc.resolveCommentFunc = func(ctx context.Context, userID string, taskID int64, commentID int64, isResolved bool) (*task.TaskCommentResponse, error) {
+		capturedResolved = isResolved
+		return &task.TaskCommentResponse{ID: commentID, TaskID: taskID, IsResolved: isResolved}, nil
+	}
+	resolveResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     3,
+		Params: map[string]interface{}{
+			"name": "resolve_task_comment",
+			"arguments": map[string]interface{}{
+				"task_id":    10,
+				"comment_id": 301,
+			},
+		},
+	})
+	if resolveResp.Error != nil || !capturedResolved {
+		t.Fatalf("resolve_task_comment failed: err=%v resolved=%v", resolveResp.Error, capturedResolved)
 	}
 }

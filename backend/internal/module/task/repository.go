@@ -34,6 +34,12 @@ type Repository interface {
 	FindActivitiesByUser(ctx context.Context, tx *sqlx.Tx, userID string, from, to *time.Time, limit ...int) ([]TaskActivityResponse, error)
 	FindActivityCountsByUser(ctx context.Context, tx *sqlx.Tx, userID string, from, to *time.Time, tz string) ([]ActivityDateCount, error)
 
+	CreateComment(ctx context.Context, tx *sqlx.Tx, taskID int64, userID string, subtaskID *int64, content string) (*TaskCommentResponse, error)
+	FindCommentsByTaskID(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, unresolvedOnly bool) ([]TaskCommentResponse, error)
+	UpdateComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64, content string) (*TaskCommentResponse, error)
+	ResolveComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64, isResolved bool) (*TaskCommentResponse, error)
+	DeleteComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64) error
+
 	FindByIDSystem(ctx context.Context, tx *sqlx.Tx, id int64) (*TaskResponse, string, string, int, bool, error)
 	MarkDueWarningSent(ctx context.Context, tx *sqlx.Tx, id int64) error
 	GetUserThresholdAndTimezone(ctx context.Context, tx *sqlx.Tx, userID string) (int, string, error)
@@ -1325,6 +1331,126 @@ func (r *repository) FindActivityCountsByUser(ctx context.Context, tx *sqlx.Tx, 
 		}
 	}
 	return rows, nil
+}
+
+func (r *repository) CreateComment(ctx context.Context, tx *sqlx.Tx, taskID int64, userID string, subtaskID *int64, content string) (*TaskCommentResponse, error) {
+	if tx == nil {
+		return nil, errors.New("transaction is required")
+	}
+	query := `
+		WITH inserted AS (
+			INSERT INTO task_comments (task_id, subtask_id, user_id, content, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, NOW(), NOW())
+			RETURNING id, task_id, subtask_id, user_id, content, is_resolved, resolved_at, created_at, updated_at
+		)
+		SELECT i.id, i.task_id, i.subtask_id, s.title AS subtask_title, i.user_id, i.content, i.is_resolved, i.resolved_at, i.created_at, i.updated_at
+		FROM inserted i
+		LEFT JOIN subtasks s ON s.id = i.subtask_id
+	`
+	var res TaskCommentResponse
+	if err := tx.QueryRowxContext(ctx, query, taskID, subtaskID, userID, content).StructScan(&res); err != nil {
+		return nil, fmt.Errorf("failed to create task comment: %w", err)
+	}
+	return &res, nil
+}
+
+func (r *repository) FindCommentsByTaskID(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, unresolvedOnly bool) ([]TaskCommentResponse, error) {
+	if tx == nil {
+		return nil, errors.New("transaction is required")
+	}
+	query := `
+		SELECT tc.id, tc.task_id, tc.subtask_id, s.title AS subtask_title, tc.user_id, tc.content, tc.is_resolved, tc.resolved_at, tc.created_at, tc.updated_at
+		FROM task_comments tc
+		INNER JOIN tasks t ON t.id = tc.task_id
+		LEFT JOIN subtasks s ON s.id = tc.subtask_id
+		WHERE tc.task_id = $1 AND t.user_id = $2
+	`
+	if unresolvedOnly {
+		query += ` AND tc.is_resolved = FALSE`
+	}
+	query += ` ORDER BY tc.created_at ASC, tc.id ASC`
+
+	var rows []TaskCommentResponse
+	if err := tx.SelectContext(ctx, &rows, query, taskID, userID); err != nil {
+		return nil, fmt.Errorf("failed to list task comments: %w", err)
+	}
+	if rows == nil {
+		rows = []TaskCommentResponse{}
+	}
+	return rows, nil
+}
+
+func (r *repository) UpdateComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64, content string) (*TaskCommentResponse, error) {
+	if tx == nil {
+		return nil, errors.New("transaction is required")
+	}
+	query := `
+		WITH updated AS (
+			UPDATE task_comments tc
+			SET content = $1, updated_at = NOW()
+			FROM tasks t
+			WHERE tc.id = $2 AND tc.task_id = $3 AND t.id = tc.task_id AND t.user_id = $4
+			RETURNING tc.id, tc.task_id, tc.subtask_id, tc.user_id, tc.content, tc.is_resolved, tc.resolved_at, tc.created_at, tc.updated_at
+		)
+		SELECT u.id, u.task_id, u.subtask_id, s.title AS subtask_title, u.user_id, u.content, u.is_resolved, u.resolved_at, u.created_at, u.updated_at
+		FROM updated u
+		LEFT JOIN subtasks s ON s.id = u.subtask_id
+	`
+	var res TaskCommentResponse
+	if err := tx.QueryRowxContext(ctx, query, content, commentID, taskID, userID).StructScan(&res); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to update task comment: %w", err)
+	}
+	return &res, nil
+}
+
+func (r *repository) ResolveComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64, isResolved bool) (*TaskCommentResponse, error) {
+	if tx == nil {
+		return nil, errors.New("transaction is required")
+	}
+	query := `
+		WITH updated AS (
+			UPDATE task_comments tc
+			SET is_resolved = $1,
+			    resolved_at = CASE WHEN $1 THEN NOW() ELSE NULL END,
+			    updated_at = NOW()
+			FROM tasks t
+			WHERE tc.id = $2 AND tc.task_id = $3 AND t.id = tc.task_id AND t.user_id = $4
+			RETURNING tc.id, tc.task_id, tc.subtask_id, tc.user_id, tc.content, tc.is_resolved, tc.resolved_at, tc.created_at, tc.updated_at
+		)
+		SELECT u.id, u.task_id, u.subtask_id, s.title AS subtask_title, u.user_id, u.content, u.is_resolved, u.resolved_at, u.created_at, u.updated_at
+		FROM updated u
+		LEFT JOIN subtasks s ON s.id = u.subtask_id
+	`
+	var res TaskCommentResponse
+	if err := tx.QueryRowxContext(ctx, query, isResolved, commentID, taskID, userID).StructScan(&res); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to resolve task comment: %w", err)
+	}
+	return &res, nil
+}
+
+func (r *repository) DeleteComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64) error {
+	if tx == nil {
+		return errors.New("transaction is required")
+	}
+	query := `
+		DELETE FROM task_comments tc
+		USING tasks t
+		WHERE tc.id = $1 AND tc.task_id = $2 AND t.id = tc.task_id AND t.user_id = $3
+	`
+	result, err := tx.ExecContext(ctx, query, commentID, taskID, userID)
+	if err != nil {
+		return fmt.Errorf("failed to delete task comment: %w", err)
+	}
+	if rows, _ := result.RowsAffected(); rows == 0 {
+		return errors.New("comment not found")
+	}
+	return nil
 }
 
 func (r *repository) GetWorkspaceStats(ctx context.Context, tx *sqlx.Tx, userID string) (*WorkspaceStatsResponse, error) {

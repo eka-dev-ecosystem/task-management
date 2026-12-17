@@ -345,7 +345,7 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 		},
 		{
 			"name":        "get_task_details",
-			"description": "Fetch detailed information of a single task including subtask checklists and last progress note.",
+			"description": "Fetch detailed information of a single task including subtask checklists, comments (with open_comments_count), and last progress note.",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -410,6 +410,44 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 					},
 				},
 				"required": []string{"task_id", "subtask_ids"},
+			},
+		},
+		{
+			"name":        "list_task_comments",
+			"description": "List comments on a task, optionally filtered to only unresolved comments.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"task_id":         map[string]interface{}{"type": "number", "description": "Task ID"},
+					"unresolved_only": map[string]interface{}{"type": "boolean", "description": "If true, return only open/unresolved comments (default: false)"},
+				},
+				"required": []string{"task_id"},
+			},
+		},
+		{
+			"name":        "add_task_comment",
+			"description": "Add a comment to a task, optionally linked to a specific subtask.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"task_id":    map[string]interface{}{"type": "number", "description": "Task ID"},
+					"content":    map[string]interface{}{"type": "string", "description": "Comment body in Markdown or plain text (use real newlines for line breaks)"},
+					"subtask_id": map[string]interface{}{"type": "number", "description": "Optional subtask ID to link this comment to"},
+				},
+				"required": []string{"task_id", "content"},
+			},
+		},
+		{
+			"name":        "resolve_task_comment",
+			"description": "Mark a task comment as resolved or reopen an already resolved comment.",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"task_id":     map[string]interface{}{"type": "number", "description": "Task ID"},
+					"comment_id":  map[string]interface{}{"type": "number", "description": "Comment ID"},
+					"is_resolved": map[string]interface{}{"type": "boolean", "description": "True to resolve, false to reopen (default: true)"},
+				},
+				"required": []string{"task_id", "comment_id"},
 			},
 		},
 		{
@@ -1112,6 +1150,55 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 		res, err := s.taskService.ReorderSubtasks(ctx, userID, taskID, task.ReorderSubtasksRequest{
 			SubtaskIDs: subtaskIDs,
 		})
+		if err != nil {
+			return nil, err
+		}
+		jsonStr, _ := json.MarshalIndent(res, "", "  ")
+		return &MCPToolResult{
+			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
+		}, nil
+
+	case "list_task_comments":
+		taskID := int64(parseInt(args["task_id"], 0))
+		unresolvedOnly, _ := args["unresolved_only"].(bool)
+		res, err := s.taskService.GetComments(ctx, userID, taskID, unresolvedOnly)
+		if err != nil {
+			return nil, err
+		}
+		jsonStr, _ := json.MarshalIndent(res, "", "  ")
+		return &MCPToolResult{
+			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
+		}, nil
+
+	case "add_task_comment":
+		taskID := int64(parseInt(args["task_id"], 0))
+		rawContent, _ := args["content"].(string)
+		content := normalizeFlexText(rawContent)
+		var subtaskIDPtr *int64
+		if sid := parseInt(args["subtask_id"], 0); sid > 0 {
+			s64 := int64(sid)
+			subtaskIDPtr = &s64
+		}
+		res, err := s.taskService.CreateComment(ctx, userID, taskID, task.CreateTaskCommentRequest{
+			Content:   content,
+			SubtaskID: subtaskIDPtr,
+		})
+		if err != nil {
+			return nil, err
+		}
+		jsonStr, _ := json.MarshalIndent(res, "", "  ")
+		return &MCPToolResult{
+			Content: []MCPToolContent{{Type: "text", Text: string(jsonStr)}},
+		}, nil
+
+	case "resolve_task_comment":
+		taskID := int64(parseInt(args["task_id"], 0))
+		commentID := int64(parseInt(args["comment_id"], 0))
+		isResolved := true
+		if val, ok := args["is_resolved"].(bool); ok {
+			isResolved = val
+		}
+		res, err := s.taskService.ResolveComment(ctx, userID, taskID, commentID, isResolved)
 		if err != nil {
 			return nil, err
 		}

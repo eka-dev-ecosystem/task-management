@@ -1,12 +1,15 @@
 import type {
   CreateTaskActivityPayload,
+  CreateTaskCommentPayload,
   CreateTaskPayload,
   LogProgressPayload,
   Subtask,
   Task,
   TaskActivity,
+  TaskComment,
   TaskCursorResponse,
   TaskFilterParams,
+  UpdateTaskCommentPayload,
   UpdateTaskPayload
 } from '@/types'
 
@@ -64,6 +67,25 @@ export const taskApi = {
 
   createActivity: (taskId: number, payload: CreateTaskActivityPayload) =>
     apiClient.post<TaskActivity>(`/api/v1/tasks/${taskId}/activities`, payload),
+
+  getComments: (taskId: number, unresolvedOnly = false) =>
+    apiClient.get<TaskComment[]>(`/api/v1/tasks/${taskId}/comments`, {
+      params: unresolvedOnly ? { unresolved_only: true } : undefined
+    }),
+
+  createComment: (taskId: number, payload: CreateTaskCommentPayload) =>
+    apiClient.post<TaskComment>(`/api/v1/tasks/${taskId}/comments`, payload),
+
+  updateComment: (taskId: number, commentId: number, payload: UpdateTaskCommentPayload) =>
+    apiClient.put<TaskComment>(`/api/v1/tasks/${taskId}/comments/${commentId}`, payload),
+
+  resolveComment: (taskId: number, commentId: number, isResolved: boolean) =>
+    apiClient.post<TaskComment>(`/api/v1/tasks/${taskId}/comments/${commentId}/resolve`, {
+      is_resolved: isResolved
+    }),
+
+  deleteComment: (taskId: number, commentId: number) =>
+    apiClient.delete(`/api/v1/tasks/${taskId}/comments/${commentId}`),
 
   getMetrics: (projectId?: number) =>
     apiClient.get<TaskStatusMetrics>('/api/v1/tasks/metrics', {

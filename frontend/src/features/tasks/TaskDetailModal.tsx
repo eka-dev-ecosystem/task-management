@@ -14,6 +14,7 @@ import { confirmDialog, FlexMarkdownEditor, FlexMarkdownView } from '@/component
 import { TaskReminderSection } from '@/features/reminder'
 import { SubtaskDetailPanel } from '@/features/tasks/SubtaskDetailPanel'
 import { TaskActivityTimeline } from '@/features/tasks/TaskActivityTimeline'
+import { TaskCommentsPanel } from '@/features/tasks/TaskCommentsPanel'
 import {
   getPriorityBadgeMeta,
   getPriorityOptions,
@@ -31,6 +32,7 @@ import {
   useProjects,
   useReorderSubtasks,
   useTask,
+  useTaskComments,
   useToggleFocus,
   useToggleSubtask,
   useUpdateSubtask,
@@ -54,6 +56,8 @@ interface SubtaskItemRowProps {
   onMoveUp: () => void
   onMoveDown: () => void
   onOpenDetail: () => void
+  onOpenComments: () => void
+  openCommentsCount?: number
   onToggle: (completed: boolean) => void
   onToggleCancel: (cancelled: boolean) => void
   onDelete: (id: number, title: string) => void
@@ -72,6 +76,8 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
   onMoveUp,
   onMoveDown,
   onOpenDetail,
+  onOpenComments,
+  openCommentsCount = 0,
   onToggle,
   onToggleCancel,
   onDelete
@@ -137,11 +143,12 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
               {subtask.title}
             </span>
 
-            {/* Compact Badges: Mandatory, Skipped, Due Date, Has Notes */}
+            {/* Compact Badges: Mandatory, Skipped, Due Date, Has Notes, Open Comments */}
             {(subtask.is_skippable === false ||
               subtask.is_cancelled ||
               formattedDueDate ||
-              subtask.description) && (
+              subtask.description ||
+              openCommentsCount > 0) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 {subtask.is_skippable === false && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/50 dark:border-rose-800/50">
@@ -175,6 +182,20 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
                     <i className="pi pi-file-edit text-[9px]" />
                     <span>{t('taskDrawer.subtaskHasNotes')}</span>
                   </span>
+                )}
+
+                {openCommentsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onOpenComments()
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors cursor-pointer"
+                  >
+                    <i className="pi pi-comment text-[9px]" />
+                    <span>{openCommentsCount}</span>
+                  </button>
                 )}
               </div>
             )}
@@ -231,6 +252,18 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
           </button>
           <button
             type="button"
+            onClick={onOpenComments}
+            data-pr-tooltip={t('taskDrawer.addSubtaskCommentTooltip')}
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              openCommentsCount > 0
+                ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/40'
+                : 'text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50'
+            }`}
+          >
+            <i className="pi pi-comment text-[10px]" />
+          </button>
+          <button
+            type="button"
             onClick={() => onDelete(subtask.id, subtask.title)}
             data-pr-tooltip={t('taskDrawer.deleteSubtaskTooltip')}
             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
@@ -264,7 +297,8 @@ export const TaskDetailModal: React.FC = () => {
   const intervalId = useId()
   const newSubtaskSkippableId = useId()
 
-  const [activeTab, setActiveTab] = useState<'details' | 'activities'>('details')
+  const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'activities'>('details')
+  const [commentSubtaskId, setCommentSubtaskId] = useState<number | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [activeSubtaskId, setActiveSubtaskId] = useState<number | null>(null)
   const [isSubtaskEditing, setIsSubtaskEditing] = useState(false)
@@ -273,8 +307,9 @@ export const TaskDetailModal: React.FC = () => {
   const [isAddSubtaskOpen, setIsAddSubtaskOpen] = useState(false)
   const [isLogProgressOpen, setIsLogProgressOpen] = useState(false)
 
-  // Fetch live fresh task data for the selected task
+  // Fetch live fresh task data & comments for the selected task
   const { data: queriedTask } = useTask(selectedTask?.id)
+  const { data: taskComments = [], isFetched: commentsFetched } = useTaskComments(selectedTask?.id)
   const { data: projects = [] } = useProjects()
   const task = queriedTask || selectedTask
 
@@ -358,6 +393,7 @@ export const TaskDetailModal: React.FC = () => {
       setActiveSubtaskId(null)
       setIsSubtaskEditing(false)
       setActiveTab('details')
+      setCommentSubtaskId(null)
       setIsAddSubtaskOpen(false)
       setIsLogProgressOpen(false)
       setNewSubtaskSkippable(true)
@@ -372,6 +408,7 @@ export const TaskDetailModal: React.FC = () => {
       setActiveSubtaskId(null)
       setIsSubtaskEditing(false)
       setActiveTab('details')
+      setCommentSubtaskId(null)
       setIsAddSubtaskOpen(false)
       setIsLogProgressOpen(false)
       setNewProgressNote('')
@@ -686,6 +723,15 @@ export const TaskDetailModal: React.FC = () => {
   const subtasksList = task.subtasks || []
   const hasActiveSubtask =
     activeSubtaskId !== null && subtasksList.some((st) => st.id === activeSubtaskId)
+  const openCommentsBySubtask = taskComments.reduce<Record<number, number>>((acc, c) => {
+    if (!c.is_resolved && c.subtask_id) {
+      acc[c.subtask_id] = (acc[c.subtask_id] || 0) + 1
+    }
+    return acc
+  }, {})
+  const totalOpenComments = commentsFetched
+    ? taskComments.filter((c) => !c.is_resolved).length
+    : task.open_comments_count || 0
 
   const formatTimestamp = (iso?: string | null) => {
     if (!iso) return '—'
@@ -743,6 +789,13 @@ export const TaskDetailModal: React.FC = () => {
             }
             onDelete={handleDeleteSubtask}
             onUpdate={(params) => updateSubtaskMutation.mutateAsync(params)}
+            openCommentsCount={openCommentsBySubtask[activeSubtaskId] || 0}
+            onOpenComments={() => {
+              setCommentSubtaskId(activeSubtaskId)
+              setIsSubtaskEditing(false)
+              setActiveSubtaskId(null)
+              setActiveTab('comments')
+            }}
           />
         ) : (
           <>
@@ -822,6 +875,23 @@ export const TaskDetailModal: React.FC = () => {
                   >
                     <i className="pi pi-align-left text-[11px]" />
                     <span>{t('taskDrawer.tabDetails')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('comments')}
+                    className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                      activeTab === 'comments'
+                        ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <i className="pi pi-comments text-[11px]" />
+                    <span>{t('taskDrawer.tabComments')}</span>
+                    {totalOpenComments > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300">
+                        {totalOpenComments}
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -930,7 +1000,16 @@ export const TaskDetailModal: React.FC = () => {
                 </div>
               )}
 
-              {!isEditing && activeTab === 'activities' ? (
+              {!isEditing && activeTab === 'comments' ? (
+                <div className="p-1">
+                  <TaskCommentsPanel
+                    taskId={task.id}
+                    subtasks={subtasksList}
+                    initialSubtaskId={commentSubtaskId}
+                    onClearInitialSubtask={() => setCommentSubtaskId(null)}
+                  />
+                </div>
+              ) : !isEditing && activeTab === 'activities' ? (
                 <div className="p-2">
                   <TaskActivityTimeline taskId={task.id} />
                 </div>
@@ -1065,6 +1144,11 @@ export const TaskDetailModal: React.FC = () => {
                               setIsSubtaskEditing(false)
                               setActiveSubtaskId(st.id)
                             }}
+                            onOpenComments={() => {
+                              setCommentSubtaskId(st.id)
+                              setActiveTab('comments')
+                            }}
+                            openCommentsCount={openCommentsBySubtask[st.id] || 0}
                             onToggle={(checked) =>
                               toggleSubtaskMutation.mutate({
                                 taskId: task.id,

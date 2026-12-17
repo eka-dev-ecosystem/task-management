@@ -35,6 +35,12 @@ type Service interface {
 	GetActivities(ctx context.Context, userID string, taskID int64) ([]TaskActivityResponse, error)
 	CreateActivity(ctx context.Context, userID string, taskID int64, req CreateTaskActivityRequest) (*TaskActivityResponse, error)
 
+	GetComments(ctx context.Context, userID string, taskID int64, unresolvedOnly bool) ([]TaskCommentResponse, error)
+	CreateComment(ctx context.Context, userID string, taskID int64, req CreateTaskCommentRequest) (*TaskCommentResponse, error)
+	UpdateComment(ctx context.Context, userID string, taskID int64, commentID int64, req UpdateTaskCommentRequest) (*TaskCommentResponse, error)
+	ResolveComment(ctx context.Context, userID string, taskID int64, commentID int64, isResolved bool) (*TaskCommentResponse, error)
+	DeleteComment(ctx context.Context, userID string, taskID int64, commentID int64) error
+
 	// CreateFromNote implements note.TaskCreator
 	CreateFromNote(ctx context.Context, userID string, noteID int64, title string, content string, req note.ConvertToTaskRequest) (int64, error)
 
@@ -253,6 +259,16 @@ func (s *service) GetByID(ctx context.Context, userID string, id int64) (*TaskRe
 		}
 		if entity == nil {
 			return errors.TaskNotFound()
+		}
+		if comments, cErr := s.repo.FindCommentsByTaskID(ctx, tx, userID, id, false); cErr == nil && len(comments) > 0 {
+			entity.Comments = comments
+			openCount := 0
+			for _, c := range comments {
+				if !c.IsResolved {
+					openCount++
+				}
+			}
+			entity.OpenCommentsCount = openCount
 		}
 		return nil
 	})
@@ -996,6 +1012,174 @@ func (s *service) CreateActivity(ctx context.Context, userID string, taskID int6
 		})
 	}
 	return res, nil
+}
+
+func (s *service) GetComments(ctx context.Context, userID string, taskID int64, unresolvedOnly bool) ([]TaskCommentResponse, error) {
+	var res []TaskCommentResponse
+	err := s.db.WithReadOnlyTransactionCtx(ctx, func(tx *sqlx.Tx) error {
+		ctx := database.ContextWithTx(ctx, tx)
+		entity, err := s.repo.FindByID(ctx, tx, userID, taskID)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			return errors.TaskNotFound()
+		}
+		res, err = s.repo.FindCommentsByTaskID(ctx, tx, userID, taskID, unresolvedOnly)
+		return err
+	})
+	return res, err
+}
+
+func (s *service) CreateComment(ctx context.Context, userID string, taskID int64, req CreateTaskCommentRequest) (*TaskCommentResponse, error) {
+	content := strings.TrimSpace(req.Content)
+	if content == "" {
+		return nil, errors.BadRequest("Comment content is required")
+	}
+
+	var res *TaskCommentResponse
+	err := s.db.WithTransactionCtx(ctx, func(tx *sqlx.Tx) error {
+		ctx := database.ContextWithTx(ctx, tx)
+		entity, err := s.repo.FindByID(ctx, tx, userID, taskID)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			return errors.TaskNotFound()
+		}
+		var validSubtaskID *int64
+		if req.SubtaskID != nil && *req.SubtaskID > 0 {
+			found := false
+			for _, st := range entity.Subtasks {
+				if st.ID == *req.SubtaskID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return errors.BadRequest("Subtask does not belong to this task")
+			}
+			idVal := *req.SubtaskID
+			validSubtaskID = &idVal
+		}
+		res, err = s.repo.CreateComment(ctx, tx, taskID, userID, validSubtaskID, content)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.hub != nil {
+		s.hub.Broadcast(&realtime.Message{
+			Type:   "task:updated",
+			UserID: userID,
+			Data: map[string]any{
+				"task_id": taskID,
+			},
+		})
+	}
+	return res, nil
+}
+
+func (s *service) UpdateComment(ctx context.Context, userID string, taskID int64, commentID int64, req UpdateTaskCommentRequest) (*TaskCommentResponse, error) {
+	content := strings.TrimSpace(req.Content)
+	if content == "" {
+		return nil, errors.BadRequest("Comment content is required")
+	}
+
+	var res *TaskCommentResponse
+	err := s.db.WithTransactionCtx(ctx, func(tx *sqlx.Tx) error {
+		ctx := database.ContextWithTx(ctx, tx)
+		entity, err := s.repo.FindByID(ctx, tx, userID, taskID)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			return errors.TaskNotFound()
+		}
+		res, err = s.repo.UpdateComment(ctx, tx, userID, taskID, commentID, content)
+		if err != nil {
+			return err
+		}
+		if res == nil {
+			return errors.NotFound("Comment not found")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.hub != nil {
+		s.hub.Broadcast(&realtime.Message{
+			Type:   "task:updated",
+			UserID: userID,
+			Data: map[string]any{
+				"task_id": taskID,
+			},
+		})
+	}
+	return res, nil
+}
+
+func (s *service) ResolveComment(ctx context.Context, userID string, taskID int64, commentID int64, isResolved bool) (*TaskCommentResponse, error) {
+	var res *TaskCommentResponse
+	err := s.db.WithTransactionCtx(ctx, func(tx *sqlx.Tx) error {
+		ctx := database.ContextWithTx(ctx, tx)
+		entity, err := s.repo.FindByID(ctx, tx, userID, taskID)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			return errors.TaskNotFound()
+		}
+		res, err = s.repo.ResolveComment(ctx, tx, userID, taskID, commentID, isResolved)
+		if err != nil {
+			return err
+		}
+		if res == nil {
+			return errors.NotFound("Comment not found")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.hub != nil {
+		s.hub.Broadcast(&realtime.Message{
+			Type:   "task:updated",
+			UserID: userID,
+			Data: map[string]any{
+				"task_id": taskID,
+			},
+		})
+	}
+	return res, nil
+}
+
+func (s *service) DeleteComment(ctx context.Context, userID string, taskID int64, commentID int64) error {
+	err := s.db.WithTransactionCtx(ctx, func(tx *sqlx.Tx) error {
+		ctx := database.ContextWithTx(ctx, tx)
+		entity, err := s.repo.FindByID(ctx, tx, userID, taskID)
+		if err != nil {
+			return err
+		}
+		if entity == nil {
+			return errors.TaskNotFound()
+		}
+		return s.repo.DeleteComment(ctx, tx, userID, taskID, commentID)
+	})
+	if err != nil {
+		return err
+	}
+	if s.hub != nil {
+		s.hub.Broadcast(&realtime.Message{
+			Type:   "task:updated",
+			UserID: userID,
+			Data: map[string]any{
+				"task_id": taskID,
+			},
+		})
+	}
+	return nil
 }
 
 func (s *service) CreateFromNote(ctx context.Context, userID string, noteID int64, title string, content string, req note.ConvertToTaskRequest) (int64, error) {

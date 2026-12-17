@@ -1,6 +1,7 @@
 export * from './SubtaskDetailPanel'
 export * from './TaskActivityTimeline'
 export * from './TaskBoardView'
+export * from './TaskCommentsPanel'
 export * from './TaskDetailModal'
 export * from './TaskDrawer'
 export * from './TaskFilterBar'

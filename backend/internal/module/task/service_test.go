@@ -56,6 +56,12 @@ type mockRepository struct {
 	findActivitiesFunc       func(ctx context.Context, userID string, taskID int64) ([]TaskActivityResponse, error)
 	findActivitiesByUserFunc func(ctx context.Context, userID string, from, to *time.Time) ([]TaskActivityResponse, error)
 
+	createCommentFunc  func(ctx context.Context, taskID int64, userID string, subtaskID *int64, content string) (*TaskCommentResponse, error)
+	findCommentsFunc   func(ctx context.Context, userID string, taskID int64, unresolvedOnly bool) ([]TaskCommentResponse, error)
+	updateCommentFunc  func(ctx context.Context, userID string, taskID int64, commentID int64, content string) (*TaskCommentResponse, error)
+	resolveCommentFunc func(ctx context.Context, userID string, taskID int64, commentID int64, isResolved bool) (*TaskCommentResponse, error)
+	deleteCommentFunc  func(ctx context.Context, userID string, taskID int64, commentID int64) error
+
 	findRecurringByIDFunc            func(ctx context.Context, userID string, id int64) (*RecurringTaskResponse, error)
 	findRecurringByIDSystemFunc      func(ctx context.Context, id int64) (*RecurringTaskResponse, string, error)
 	findAllActiveRecurringSystemFunc func(ctx context.Context) ([]*RecurringTaskSystemItem, error)
@@ -238,6 +244,63 @@ func (m *mockRepository) FindActivitiesByUser(ctx context.Context, tx *sqlx.Tx, 
 
 func (m *mockRepository) FindActivityCountsByUser(ctx context.Context, tx *sqlx.Tx, userID string, from, to *time.Time, tz string) ([]ActivityDateCount, error) {
 	return []ActivityDateCount{}, nil
+}
+
+func (m *mockRepository) CreateComment(ctx context.Context, tx *sqlx.Tx, taskID int64, userID string, subtaskID *int64, content string) (*TaskCommentResponse, error) {
+	if m.createCommentFunc != nil {
+		return m.createCommentFunc(ctx, taskID, userID, subtaskID, content)
+	}
+	return &TaskCommentResponse{
+		ID:        1,
+		TaskID:    taskID,
+		SubtaskID: subtaskID,
+		UserID:    userID,
+		Content:   content,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}, nil
+}
+
+func (m *mockRepository) FindCommentsByTaskID(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, unresolvedOnly bool) ([]TaskCommentResponse, error) {
+	if m.findCommentsFunc != nil {
+		return m.findCommentsFunc(ctx, userID, taskID, unresolvedOnly)
+	}
+	return []TaskCommentResponse{}, nil
+}
+
+func (m *mockRepository) UpdateComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64, content string) (*TaskCommentResponse, error) {
+	if m.updateCommentFunc != nil {
+		return m.updateCommentFunc(ctx, userID, taskID, commentID, content)
+	}
+	return &TaskCommentResponse{
+		ID:        commentID,
+		TaskID:    taskID,
+		UserID:    userID,
+		Content:   content,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}, nil
+}
+
+func (m *mockRepository) ResolveComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64, isResolved bool) (*TaskCommentResponse, error) {
+	if m.resolveCommentFunc != nil {
+		return m.resolveCommentFunc(ctx, userID, taskID, commentID, isResolved)
+	}
+	return &TaskCommentResponse{
+		ID:         commentID,
+		TaskID:     taskID,
+		UserID:     userID,
+		IsResolved: isResolved,
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}, nil
+}
+
+func (m *mockRepository) DeleteComment(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, commentID int64) error {
+	if m.deleteCommentFunc != nil {
+		return m.deleteCommentFunc(ctx, userID, taskID, commentID)
+	}
+	return nil
 }
 
 func (m *mockRepository) FindRecurringByID(ctx context.Context, tx *sqlx.Tx, userID string, id int64) (*RecurringTaskResponse, error) {
@@ -2918,6 +2981,110 @@ func TestTaskService_SyncSkippableWithRecurring(t *testing.T) {
 		}
 		if !synced {
 			t.Fatalf("expected Subuh subtask is_skippable=false to be synced")
+		}
+	})
+}
+
+func TestTaskService_Comments(t *testing.T) {
+	ctx := context.Background()
+	testUserID := "user-comment-1"
+	taskID := int64(500)
+	subtaskID := int64(9001)
+	foreignSubtaskID := int64(9999)
+
+	t.Run("CreateComment validates blank content and foreign subtask", func(t *testing.T) {
+		mockRepo := &mockRepository{
+			findByIDFunc: func(ctx context.Context, userID string, id int64) (*TaskResponse, error) {
+				return &TaskResponse{
+					ID:     taskID,
+					UserID: userID,
+					Subtasks: []SubtaskResponse{
+						{ID: subtaskID, TaskID: taskID, Title: "Checklist 1"},
+					},
+				}, nil
+			},
+		}
+		svc := NewService(mockRepo, &mockTransactor{})
+
+		if _, err := svc.CreateComment(ctx, testUserID, taskID, CreateTaskCommentRequest{Content: "   "}); err == nil {
+			t.Fatal("expected error for blank comment content")
+		}
+		if _, err := svc.CreateComment(ctx, testUserID, taskID, CreateTaskCommentRequest{Content: "Feedback", SubtaskID: &foreignSubtaskID}); err == nil {
+			t.Fatal("expected error for foreign subtask_id")
+		}
+	})
+
+	t.Run("Create, List, Update, Resolve, Delete, and GetByID populate Comments", func(t *testing.T) {
+		stored := &TaskCommentResponse{
+			ID:        42,
+			TaskID:    taskID,
+			SubtaskID: &subtaskID,
+			UserID:    testUserID,
+			Content:   "Dropdown overflows modal in dark mode",
+		}
+		mockRepo := &mockRepository{
+			findByIDFunc: func(ctx context.Context, userID string, id int64) (*TaskResponse, error) {
+				return &TaskResponse{
+					ID:     taskID,
+					UserID: userID,
+					Subtasks: []SubtaskResponse{
+						{ID: subtaskID, TaskID: taskID, Title: "Dropdown check"},
+					},
+				}, nil
+			},
+			createCommentFunc: func(ctx context.Context, tID int64, uID string, sID *int64, content string) (*TaskCommentResponse, error) {
+				if sID == nil || *sID != subtaskID {
+					t.Fatalf("expected subtask_id %d, got %v", subtaskID, sID)
+				}
+				return stored, nil
+			},
+			findCommentsFunc: func(ctx context.Context, uID string, tID int64, unresolvedOnly bool) ([]TaskCommentResponse, error) {
+				if unresolvedOnly && stored.IsResolved {
+					return []TaskCommentResponse{}, nil
+				}
+				return []TaskCommentResponse{*stored}, nil
+			},
+			updateCommentFunc: func(ctx context.Context, uID string, tID int64, cID int64, content string) (*TaskCommentResponse, error) {
+				stored.Content = content
+				return stored, nil
+			},
+			resolveCommentFunc: func(ctx context.Context, uID string, tID int64, cID int64, isResolved bool) (*TaskCommentResponse, error) {
+				stored.IsResolved = isResolved
+				return stored, nil
+			},
+		}
+		svc := NewService(mockRepo, &mockTransactor{})
+
+		created, err := svc.CreateComment(ctx, testUserID, taskID, CreateTaskCommentRequest{
+			Content:   "  Dropdown overflows modal in dark mode  ",
+			SubtaskID: &subtaskID,
+		})
+		if err != nil || created.ID != 42 {
+			t.Fatalf("unexpected CreateComment result: %+v, err=%v", created, err)
+		}
+
+		details, err := svc.GetByID(ctx, testUserID, taskID)
+		if err != nil {
+			t.Fatalf("unexpected GetByID err: %v", err)
+		}
+		if len(details.Comments) != 1 || details.OpenCommentsCount != 1 {
+			t.Fatalf("expected 1 open comment in GetByID, got comments=%d open=%d", len(details.Comments), details.OpenCommentsCount)
+		}
+
+		if _, err := svc.UpdateComment(ctx, testUserID, taskID, 42, UpdateTaskCommentRequest{Content: "Updated note"}); err != nil {
+			t.Fatalf("unexpected UpdateComment err: %v", err)
+		}
+		if _, err := svc.ResolveComment(ctx, testUserID, taskID, 42, true); err != nil {
+			t.Fatalf("unexpected ResolveComment err: %v", err)
+		}
+
+		openList, err := svc.GetComments(ctx, testUserID, taskID, true)
+		if err != nil || len(openList) != 0 {
+			t.Fatalf("expected 0 unresolved comments after resolve, got %d (err=%v)", len(openList), err)
+		}
+
+		if err := svc.DeleteComment(ctx, testUserID, taskID, 42); err != nil {
+			t.Fatalf("unexpected DeleteComment err: %v", err)
 		}
 	})
 }
