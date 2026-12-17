@@ -1,7 +1,10 @@
 import { Calendar } from 'primereact/calendar'
-import React, { useEffect, useState } from 'react'
+import { Checkbox } from 'primereact/checkbox'
+import { InputText } from 'primereact/inputtext'
+import React, { useEffect, useId, useState } from 'react'
 
-import { FlexMarkdownEditor } from '@/components'
+import { getLocalizedErrorMessage } from '@/api'
+import { FlexMarkdownEditor, FlexMarkdownView } from '@/components'
 import { useTranslation } from '@/i18n'
 import type { Subtask } from '@/types'
 
@@ -11,6 +14,8 @@ interface SubtaskDetailPanelProps {
   subtasks: Subtask[]
   activeSubtaskId: number
   isRecurring?: boolean
+  isEditing: boolean
+  onEditingChange: (editing: boolean) => void
   onBack: () => void
   onSelectSubtask: (subtaskId: number) => void
   onToggleComplete: (subtask: Subtask, completed: boolean) => void
@@ -32,6 +37,8 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
   subtasks,
   activeSubtaskId,
   isRecurring = false,
+  isEditing,
+  onEditingChange,
   onBack,
   onSelectSubtask,
   onToggleComplete,
@@ -41,6 +48,10 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
 }) => {
   const { t, locale } = useTranslation()
 
+  const titleInputId = useId()
+  const dueDateId = useId()
+  const skippableId = useId()
+
   const currentIndex = subtasks.findIndex((s) => s.id === activeSubtaskId)
   const subtask = currentIndex >= 0 ? subtasks[currentIndex] : null
 
@@ -49,18 +60,22 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
   const [editDueDate, setEditDueDate] = useState<Date | null>(null)
   const [editIsSkippable, setEditIsSkippable] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   useEffect(() => {
     if (!subtask) return
-    setEditTitle(subtask.title)
-    setEditDescription(subtask.description || '')
-    setEditDueDate(subtask.due_date ? new Date(subtask.due_date) : null)
-    setEditIsSkippable(subtask.is_skippable ?? true)
-  }, [subtask])
+    if (!isEditing) {
+      setEditTitle(subtask.title)
+      setEditDescription(subtask.description || '')
+      setEditDueDate(subtask.due_date ? new Date(subtask.due_date) : null)
+      setEditIsSkippable(subtask.is_skippable ?? true)
+      setErrorMsg(null)
+    }
+  }, [subtask, isEditing])
 
-  // Keyboard Alt+ArrowLeft / Alt+ArrowRight navigation across subtasks
+  // Keyboard Alt+ArrowLeft / Alt+ArrowRight navigation across subtasks (View Mode)
   useEffect(() => {
-    if (!subtask) return
+    if (!subtask || isEditing) return
     const handleKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       const isTyping =
@@ -78,7 +93,7 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [subtask, currentIndex, subtasks, onSelectSubtask])
+  }, [subtask, isEditing, currentIndex, subtasks, onSelectSubtask])
 
   if (!subtask) {
     return null
@@ -99,11 +114,23 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
     setEditDescription(subtask.description || '')
     setEditDueDate(subtask.due_date ? new Date(subtask.due_date) : null)
     setEditIsSkippable(subtask.is_skippable ?? true)
+    setErrorMsg(null)
+  }
+
+  const handleEnterEdit = () => {
+    handleReset()
+    onEditingChange(true)
+  }
+
+  const handleCancelEdit = () => {
+    handleReset()
+    onEditingChange(false)
   }
 
   const handleSave = async () => {
     if (!editTitle.trim()) return
     setIsSaving(true)
+    setErrorMsg(null)
     try {
       await onUpdate({
         taskId,
@@ -113,10 +140,24 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
         dueDate: isRecurring ? null : editDueDate ? editDueDate.toISOString() : null,
         isSkippable: editIsSkippable
       })
+      onEditingChange(false)
+    } catch (err) {
+      setErrorMsg(getLocalizedErrorMessage(err, t))
     } finally {
       setIsSaving(false)
     }
   }
+
+  const formattedDueDate = subtask.due_date
+    ? new Date(subtask.due_date).toLocaleString(locale === 'id' ? 'id-ID' : 'en-US', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    : null
 
   return (
     <div className="flex flex-col flex-1 min-h-0 animate-fade-in">
@@ -138,13 +179,20 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
               {t('taskDrawer.taskIdBadge', { id: taskId })}
             </span>
             <i className="pi pi-chevron-right text-[9px] text-slate-400 shrink-0" />
-            <span className="truncate max-w-[220px]" title={taskTitle}>
+            <span className="truncate max-w-[200px]" title={taskTitle}>
               {taskTitle}
             </span>
           </div>
+
+          {isEditing && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+              <i className="pi pi-pencil text-[9px]" />
+              {t('taskDrawer.editModeBadge')}
+            </span>
+          )}
         </div>
 
-        {/* Subtask Stepper (Prev / Position / Next) & Delete */}
+        {/* Subtask Stepper + Edit + Delete */}
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
             {t('taskDrawer.subtaskPosition', {
@@ -153,27 +201,49 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
             })}
           </span>
 
-          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+          {!isEditing && (
+            <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <button
+                type="button"
+                disabled={!prevSubtask}
+                onClick={() => prevSubtask && onSelectSubtask(prevSubtask.id)}
+                title={t('taskDrawer.prevSubtask')}
+                className="px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <i className="pi pi-chevron-left text-[10px]" />
+              </button>
+              <div className="w-px h-4 bg-slate-200 dark:bg-slate-800" />
+              <button
+                type="button"
+                disabled={!nextSubtask}
+                onClick={() => nextSubtask && onSelectSubtask(nextSubtask.id)}
+                title={t('taskDrawer.nextSubtask')}
+                className="px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <i className="pi pi-chevron-right text-[10px]" />
+              </button>
+            </div>
+          )}
+
+          {!isEditing ? (
             <button
               type="button"
-              disabled={!prevSubtask}
-              onClick={() => prevSubtask && onSelectSubtask(prevSubtask.id)}
-              title={t('taskDrawer.prevSubtask')}
-              className="px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              onClick={handleEnterEdit}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 text-xs font-semibold transition-colors cursor-pointer"
             >
-              <i className="pi pi-chevron-left text-[10px]" />
+              <i className="pi pi-pencil text-[10px]" />
+              <span>{t('taskDrawer.editTask')}</span>
             </button>
-            <div className="w-px h-4 bg-slate-200 dark:bg-slate-800" />
+          ) : (
             <button
               type="button"
-              disabled={!nextSubtask}
-              onClick={() => nextSubtask && onSelectSubtask(nextSubtask.id)}
-              title={t('taskDrawer.nextSubtask')}
-              className="px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              onClick={handleCancelEdit}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
             >
-              <i className="pi pi-chevron-right text-[10px]" />
+              <i className="pi pi-times text-[10px]" />
+              <span>{t('taskDrawer.cancelEdit')}</span>
             </button>
-          </div>
+          )}
 
           <button
             type="button"
@@ -188,6 +258,20 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
 
       {/* Scrollable Subtask Detail Body */}
       <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+        {errorMsg && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+            <i className="pi pi-exclamation-circle text-sm mt-0.5 shrink-0" />
+            <span className="flex-1 font-medium leading-relaxed">{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              className="text-rose-500/70 hover:text-rose-500 cursor-pointer"
+            >
+              <i className="pi pi-times text-xs" />
+            </button>
+          </div>
+        )}
+
         {/* Status Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
           <div className="flex flex-wrap items-center gap-2">
@@ -254,141 +338,240 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
           </div>
         </div>
 
-        {/* Subtask Title */}
-        <div>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-            {t('taskDrawer.subtaskTitlePlaceholder')} <span className="text-rose-500">*</span>
-          </label>
-          <input
-            type="text"
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            className={`w-full text-base sm:text-lg font-bold bg-transparent border-b border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 focus:border-indigo-500 pb-1.5 focus:outline-none transition-colors ${
-              subtask.is_completed || subtask.is_cancelled
-                ? 'line-through text-slate-400 dark:text-slate-500'
-                : 'text-slate-900 dark:text-slate-100'
-            }`}
-          />
-        </div>
-
-        {/* Subtask Details / Notes (Flex Markdown Reader + Editor) */}
-        <FlexMarkdownEditor
-          value={editDescription}
-          onChange={setEditDescription}
-          label={t('taskDrawer.subtaskDetails')}
-          placeholder={t('taskDrawer.subtaskDescriptionPlaceholder')}
-          emptyText={t('taskDrawer.noSubtaskNotes')}
-          defaultMode="preview"
-          resetKey={subtask.id}
-          minRows={7}
-        />
-
-        {/* Subtask Metadata Card */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4">
-          {!isRecurring && (
+        {!isEditing ? (
+          /* VIEW MODE (Pure Read-Only Focus) */
+          <>
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  {t('taskDrawer.subtaskDueDate')}
-                </label>
-                {editDueDate && (
-                  <button
-                    type="button"
-                    onClick={() => setEditDueDate(null)}
-                    className="text-[10px] text-slate-400 hover:text-rose-500 flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <i className="pi pi-times text-[9px]" />
-                    <span>{t('common.clear')}</span>
-                  </button>
+              <h3
+                className={`text-lg sm:text-xl font-bold leading-snug ${
+                  subtask.is_completed || subtask.is_cancelled
+                    ? 'line-through text-slate-400 dark:text-slate-500'
+                    : 'text-slate-900 dark:text-slate-100'
+                }`}
+              >
+                {subtask.title}
+              </h3>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {t('taskDrawer.subtaskDetails')}
+              </span>
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-4">
+                {subtask.description && subtask.description.trim() ? (
+                  <FlexMarkdownView content={subtask.description} />
+                ) : (
+                  <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                    {t('taskDrawer.noSubtaskNotes')}
+                  </p>
                 )}
               </div>
-              <Calendar
-                value={editDueDate}
-                onChange={(e) => setEditDueDate((e.value as Date) || null)}
-                showTime
-                hourFormat="24"
-                showIcon
-                dateFormat="dd/mm/yy"
-                locale={locale}
-                placeholder={t('taskDrawer.subtaskDueDatePlaceholder')}
-                className="w-full text-xs"
-                inputClassName="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                touchUI={false}
-                showButtonBar
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 text-xs">
+              {!isRecurring && (
+                <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                  <i className="pi pi-calendar text-indigo-500 text-xs" />
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {t('taskDrawer.subtaskDueDate')}:
+                  </span>
+                  <span className="font-medium">
+                    {formattedDueDate || t('taskDrawer.noDueDate')}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold border ${
+                    subtask.is_skippable === false
+                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border-rose-200/60 dark:border-rose-800/60'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <i
+                    className={`pi ${subtask.is_skippable === false ? 'pi-lock' : 'pi-check'} text-[9px]`}
+                  />
+                  {subtask.is_skippable === false
+                    ? t('taskDrawer.subtaskMandatory')
+                    : t('recurring.form.skippableBadge')}
+                </span>
+              </div>
+            </div>
+          </>
+        ) : (
+          /* EDIT MODE (PrimeReact Form Controls) */
+          <>
+            <div>
+              <label
+                htmlFor={titleInputId}
+                className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5"
+              >
+                {t('taskDrawer.subtaskTitlePlaceholder')} <span className="text-rose-500">*</span>
+              </label>
+              <InputText
+                id={titleInputId}
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                invalid={!editTitle.trim()}
+                className="text-base! font-bold!"
               />
             </div>
-          )}
 
-          <div className="flex flex-col justify-center gap-1.5">
-            <label className="flex items-center gap-2.5 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={editIsSkippable}
-                onChange={(e) => setEditIsSkippable(e.target.checked)}
-                className="rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer"
-              />
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                {t('taskDrawer.subtaskSkippable')}
-              </span>
-            </label>
-            {!editIsSkippable && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium pl-6">
-                {t('taskDrawer.subtaskMandatoryNote')}
-              </p>
-            )}
-          </div>
-        </div>
+            <FlexMarkdownEditor
+              value={editDescription}
+              onChange={setEditDescription}
+              label={t('taskDrawer.subtaskDetails')}
+              placeholder={t('taskDrawer.subtaskDescriptionPlaceholder')}
+              emptyText={t('taskDrawer.noSubtaskNotes')}
+              defaultMode="edit"
+              resetKey={`edit-${subtask.id}`}
+              minRows={7}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4">
+              {!isRecurring && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor={dueDateId}
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                    >
+                      {t('taskDrawer.subtaskDueDate')}
+                    </label>
+                    {editDueDate && (
+                      <button
+                        type="button"
+                        onClick={() => setEditDueDate(null)}
+                        className="text-[10px] text-slate-400 hover:text-rose-500 flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <i className="pi pi-times text-[9px]" />
+                        <span>{t('common.clear')}</span>
+                      </button>
+                    )}
+                  </div>
+                  <Calendar
+                    inputId={dueDateId}
+                    value={editDueDate}
+                    onChange={(e) => setEditDueDate((e.value as Date) || null)}
+                    showTime
+                    hourFormat="24"
+                    showIcon
+                    dateFormat="dd/mm/yy"
+                    locale={locale}
+                    placeholder={t('taskDrawer.subtaskDueDatePlaceholder')}
+                    className="w-full text-xs"
+                    touchUI={false}
+                    showButtonBar
+                    appendTo={document.body}
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-col justify-center gap-1.5">
+                <label
+                  htmlFor={skippableId}
+                  className={`flex items-center gap-2.5 select-none ${
+                    subtask.is_cancelled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                  }`}
+                >
+                  <Checkbox
+                    inputId={skippableId}
+                    checked={editIsSkippable}
+                    disabled={subtask.is_cancelled}
+                    onChange={(e) => setEditIsSkippable(Boolean(e.checked))}
+                  />
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                    {t('taskDrawer.subtaskSkippable')}
+                  </span>
+                </label>
+                {!editIsSkippable && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium pl-6">
+                    {t('taskDrawer.subtaskMandatoryNote')}
+                  </p>
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Subtask Detail Sticky Footer */}
       <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-950/90 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          {isSaving ? (
-            <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400">
-              <i className="pi pi-spin pi-spinner text-xs" />
-              <span>{t('taskDrawer.savingChanges')}</span>
+        {!isEditing ? (
+          <>
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+              #{subtask.id}
             </span>
-          ) : isDirty ? (
-            <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-              <span>{t('taskDrawer.unsavedChanges')}</span>
-            </span>
-          ) : (
-            <span className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 font-medium">
-              <i className="pi pi-check-circle text-xs text-emerald-500" />
-              <span>{t('taskDrawer.saved')}</span>
-            </span>
-          )}
-        </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 transition-colors cursor-pointer"
+              >
+                {t('taskDrawer.backToTask')}
+              </button>
+              <button
+                type="button"
+                onClick={handleEnterEdit}
+                className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <i className="pi pi-pencil text-[10px]" />
+                {t('taskDrawer.editSubtask')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 min-w-0">
+              {isSaving ? (
+                <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                  <i className="pi pi-spin pi-spinner text-xs" />
+                  <span>{t('taskDrawer.savingChanges')}</span>
+                </span>
+              ) : isDirty ? (
+                <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                  <span>{t('taskDrawer.unsavedChanges')}</span>
+                </span>
+              ) : (
+                <span className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 font-medium">
+                  <i className="pi pi-check-circle text-xs text-emerald-500" />
+                  <span>{t('taskDrawer.saved')}</span>
+                </span>
+              )}
+            </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {isDirty && (
-            <button
-              type="button"
-              onClick={handleReset}
-              disabled={isSaving}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
-            >
-              {t('taskDrawer.resetChanges')}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 transition-colors cursor-pointer"
-          >
-            {t('taskDrawer.backToTask')}
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving || !isDirty || !editTitle.trim()}
-            className="min-w-[120px] justify-center px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            {isSaving && <i className="pi pi-spin pi-spinner text-[10px]" />}
-            {isSaving ? t('taskDrawer.savingChanges') : t('taskDrawer.saveChanges')}
-          </button>
-        </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {isDirty && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  disabled={isSaving}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                >
+                  {t('taskDrawer.resetChanges')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 transition-colors cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={isSaving || !isDirty || !editTitle.trim()}
+                className="min-w-[120px] justify-center px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {isSaving && <i className="pi pi-spin pi-spinner text-[10px]" />}
+                {isSaving ? t('taskDrawer.savingChanges') : t('taskDrawer.saveChanges')}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

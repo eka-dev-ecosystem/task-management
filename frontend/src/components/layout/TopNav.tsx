@@ -1,7 +1,10 @@
+import { useIsFetching } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { NotificationBell } from '@/features/reminder'
+import { ensureRealtimeConnected } from '@/hooks'
 import { useTranslation } from '@/i18n'
+import { queryClient } from '@/queryClient'
 import { useAuthStore, useUIStore } from '@/stores'
 
 interface TopNavProps {
@@ -15,6 +18,12 @@ export default function TopNav({ isSidebarOpen, toggleSidebar }: TopNavProps) {
   const { user, logout } = useAuthStore()
   const { openCommandPalette, theme, toggleTheme } = useUIStore()
   const { t, locale, toggleLocale } = useTranslation()
+  const isFetching = useIsFetching()
+
+  const handleManualSync = () => {
+    queryClient.invalidateQueries({ refetchType: 'active' })
+    ensureRealtimeConnected()
+  }
 
   const getBreadcrumb = () => {
     const path = location.pathname
@@ -67,6 +76,21 @@ export default function TopNav({ isSidebarOpen, toggleSidebar }: TopNavProps) {
           <kbd className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
             ⌘K
           </kbd>
+        </button>
+
+        {/* Sync / Refresh Indicator */}
+        <button
+          type="button"
+          onClick={handleManualSync}
+          data-pr-tooltip={isFetching > 0 ? t('nav.syncingData') : t('nav.refreshDataTooltip')}
+          aria-label={t('nav.refreshDataTooltip')}
+          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors cursor-pointer"
+        >
+          <i
+            className={`pi pi-sync text-xs ${
+              isFetching > 0 ? 'pi-spin text-indigo-500 dark:text-indigo-400' : ''
+            }`}
+          />
         </button>
 
         {/* Notification Bell */}

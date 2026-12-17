@@ -1,11 +1,28 @@
 import { Calendar } from 'primereact/calendar'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Checkbox } from 'primereact/checkbox'
+import { Chips } from 'primereact/chips'
+import { Dropdown } from 'primereact/dropdown'
+import { InputNumber } from 'primereact/inputnumber'
+import { InputSwitch } from 'primereact/inputswitch'
+import { InputText } from 'primereact/inputtext'
+import { InputTextarea } from 'primereact/inputtextarea'
+import { SelectButton } from 'primereact/selectbutton'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { getLocalizedErrorMessage } from '@/api'
 import { confirmDialog, FlexMarkdownEditor, FlexMarkdownView } from '@/components'
 import { TaskReminderSection } from '@/features/reminder'
 import { SubtaskDetailPanel } from '@/features/tasks/SubtaskDetailPanel'
 import { TaskActivityTimeline } from '@/features/tasks/TaskActivityTimeline'
+import {
+  getPriorityBadgeMeta,
+  getPriorityOptions,
+  getProjectOptions,
+  getStatusOptions,
+  priorityOptionTemplate,
+  projectOptionTemplate,
+  statusOptionTemplate
+} from '@/features/tasks/TaskFormOptionTemplates'
 import {
   useAddSubtask,
   useDeleteSubtask,
@@ -97,19 +114,18 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
               <i className="pi pi-bars text-[10px]" />
             </span>
           )}
-          <input
-            type="checkbox"
-            checked={subtask.is_completed}
-            onClick={(e) => e.stopPropagation()}
-            onChange={(e) => {
-              if (subtask.is_cancelled) {
-                onToggle(true)
-              } else {
-                onToggle(e.target.checked)
-              }
-            }}
-            className="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 focus:ring-0 shrink-0 cursor-pointer"
-          />
+          <div onClick={(e) => e.stopPropagation()} className="mt-0.5 shrink-0">
+            <Checkbox
+              checked={subtask.is_completed}
+              onChange={(e) => {
+                if (subtask.is_cancelled) {
+                  onToggle(true)
+                } else {
+                  onToggle(Boolean(e.checked))
+                }
+              }}
+            />
+          </div>
           <div className="flex-1 min-w-0 space-y-1">
             <span
               className={`block break-words leading-relaxed text-xs sm:text-sm transition-colors ${
@@ -238,8 +254,24 @@ const SubtaskItemRow: React.FC<SubtaskItemRowProps> = ({
 export const TaskDetailModal: React.FC = () => {
   const { selectedTask, isDrawerOpen, closeDrawer } = useTaskStore()
   const { t, locale } = useTranslation()
+
+  const titleInputId = useId()
+  const tagsInputId = useId()
+  const statusSelectId = useId()
+  const prioritySelectId = useId()
+  const projectSelectId = useId()
+  const dueDateId = useId()
+  const intervalId = useId()
+  const newSubtaskSkippableId = useId()
+
   const [activeTab, setActiveTab] = useState<'details' | 'activities'>('details')
+  const [isEditing, setIsEditing] = useState(false)
   const [activeSubtaskId, setActiveSubtaskId] = useState<number | null>(null)
+  const [isSubtaskEditing, setIsSubtaskEditing] = useState(false)
+
+  // Collapsible lightweight actions in View Mode
+  const [isAddSubtaskOpen, setIsAddSubtaskOpen] = useState(false)
+  const [isLogProgressOpen, setIsLogProgressOpen] = useState(false)
 
   // Fetch live fresh task data for the selected task
   const { data: queriedTask } = useTask(selectedTask?.id)
@@ -265,6 +297,7 @@ export const TaskDetailModal: React.FC = () => {
   const [title, setTitle] = useState('')
   const [titleError, setTitleError] = useState<string | null>(null)
   const [description, setDescription] = useState('')
+  const [tags, setTags] = useState<string[]>([])
   const [status, setStatus] = useState<TaskStatus>('todo')
   const [priority, setPriority] = useState<TaskPriority>('medium')
   const [dueDate, setDueDate] = useState<Date | null>(null)
@@ -272,6 +305,7 @@ export const TaskDetailModal: React.FC = () => {
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
   const [newSubtaskDescription, setNewSubtaskDescription] = useState('')
   const [newSubtaskDueDate, setNewSubtaskDueDate] = useState<Date | null>(null)
+  const [newSubtaskSkippable, setNewSubtaskSkippable] = useState(true)
   const [isAddingWithDetails, setIsAddingWithDetails] = useState(false)
   const [newProgressNote, setNewProgressNote] = useState('')
   const [isRecurring, setIsRecurring] = useState(false)
@@ -283,43 +317,95 @@ export const TaskDetailModal: React.FC = () => {
   const prevTaskIdRef = useRef<number | null>(null)
   const [isStatusUserModified, setIsStatusUserModified] = useState<boolean>(false)
 
+  const statusOptions = useMemo(() => getStatusOptions(t, true), [t])
+  const priorityOptions = useMemo(() => getPriorityOptions(t), [t])
+  const projectOptions = useMemo(
+    () => getProjectOptions(projects, t('taskDrawer.noProjectOption')),
+    [projects, t]
+  )
+  const patternOptions = useMemo(
+    () =>
+      (['daily', 'weekdays', 'weekly', 'monthly'] as const).map((pat) => ({
+        value: pat,
+        label: t(`taskDrawer.patterns.${pat}`)
+      })),
+    [t]
+  )
+
+  const syncFieldsFromTask = useCallback((source: NonNullable<typeof task>) => {
+    setIsStatusUserModified(false)
+    setTitle(source.title)
+    setTitleError(null)
+    setErrorMsg(null)
+    setDescription(source.description || '')
+    setTags(Array.isArray(source.tags) ? source.tags : [])
+    setStatus(source.status)
+    setPriority(source.priority)
+    setDueDate(source.due_date ? new Date(source.due_date) : null)
+    setProjectId(source.project_id ?? null)
+    setIsRecurring(source.is_recurring ?? false)
+    setRecurrencePattern(source.recurrence_pattern || 'daily')
+    setRecurrenceInterval(source.recurrence_interval || 1)
+    setRecurrenceEndDate(source.recurrence_end_date ? new Date(source.recurrence_end_date) : null)
+  }, [])
+
   // Reset tracking when modal is closed
   useEffect(() => {
     if (!isDrawerOpen) {
       prevTaskIdRef.current = null
       setIsStatusUserModified(false)
+      setIsEditing(false)
       setActiveSubtaskId(null)
+      setIsSubtaskEditing(false)
+      setActiveTab('details')
+      setIsAddSubtaskOpen(false)
+      setIsLogProgressOpen(false)
+      setNewSubtaskSkippable(true)
     }
   }, [isDrawerOpen])
 
   useEffect(() => {
-    if (task) {
-      if (task.id !== prevTaskIdRef.current) {
-        prevTaskIdRef.current = task.id
-        setIsStatusUserModified(false)
-        setActiveSubtaskId(null)
-        setTitle(task.title)
-        setTitleError(null)
-        setErrorMsg(null)
-        setDescription(task.description || '')
-        setStatus(task.status)
-        setPriority(task.priority)
-        setDueDate(task.due_date ? new Date(task.due_date) : null)
-        setProjectId(task.project_id ?? null)
-        setIsRecurring(task.is_recurring ?? false)
-        setRecurrencePattern(task.recurrence_pattern || 'daily')
-        setRecurrenceInterval(task.recurrence_interval || 1)
-        setRecurrenceEndDate(task.recurrence_end_date ? new Date(task.recurrence_end_date) : null)
-        setNewProgressNote('')
-      } else {
-        // If task ID is the same, but task.status changed externally (e.g. all subtasks completed -> auto-done, or unchecked)
-        // AND the user hasn't manually modified the status selector, sync local status to task.status!
-        if (!isStatusUserModified && status !== task.status) {
-          setStatus(task.status)
-        }
-      }
+    if (!task) return
+    if (task.id !== prevTaskIdRef.current) {
+      prevTaskIdRef.current = task.id
+      setIsEditing(false)
+      setActiveSubtaskId(null)
+      setIsSubtaskEditing(false)
+      setActiveTab('details')
+      setIsAddSubtaskOpen(false)
+      setIsLogProgressOpen(false)
+      setNewProgressNote('')
+      setNewSubtaskTitle('')
+      setNewSubtaskDescription('')
+      setNewSubtaskDueDate(null)
+      setNewSubtaskSkippable(true)
+      setIsAddingWithDetails(false)
+      syncFieldsFromTask(task)
+    } else if (!isEditing) {
+      // Keep local fields synced with fresh SSE / background query updates while in View Mode
+      syncFieldsFromTask(task)
+    } else if (!isStatusUserModified && status !== task.status) {
+      setStatus(task.status)
     }
-  }, [task, isDrawerOpen, status, isStatusUserModified])
+  }, [task, isDrawerOpen, isEditing, status, isStatusUserModified, syncFieldsFromTask])
+
+  const normalizedDraftTags = useMemo(
+    () =>
+      tags
+        .map((tg) => tg.trim().toLowerCase())
+        .filter((tg, idx, arr) => Boolean(tg) && arr.indexOf(tg) === idx),
+    [tags]
+  )
+  const normalizedTaskTags = useMemo(
+    () =>
+      (task?.tags || [])
+        .map((tg) => tg.trim().toLowerCase())
+        .filter((tg, idx, arr) => Boolean(tg) && arr.indexOf(tg) === idx),
+    [task?.tags]
+  )
+  const areTagsDirty =
+    normalizedDraftTags.length !== normalizedTaskTags.length ||
+    normalizedDraftTags.some((tg, i) => tg !== normalizedTaskTags[i])
 
   const isStatusDirty = isStatusUserModified && status !== task?.status
 
@@ -327,6 +413,7 @@ export const TaskDetailModal: React.FC = () => {
     Boolean(task) &&
     (title.trim() !== task!.title ||
       description !== (task!.description || '') ||
+      areTagsDirty ||
       isStatusDirty ||
       priority !== task!.priority ||
       (dueDate ? dueDate.toISOString() : null) !==
@@ -339,22 +426,22 @@ export const TaskDetailModal: React.FC = () => {
         (recurrenceEndDate ? recurrenceEndDate.toISOString() : null) !==
           (task!.recurrence_end_date ? new Date(task!.recurrence_end_date).toISOString() : null)))
 
-  const handleResetMain = () => {
+  const handleResetMain = useCallback(() => {
     if (!task) return
-    setIsStatusUserModified(false)
-    setTitle(task.title)
-    setTitleError(null)
-    setErrorMsg(null)
-    setDescription(task.description || '')
-    setStatus(task.status)
-    setPriority(task.priority)
-    setDueDate(task.due_date ? new Date(task.due_date) : null)
-    setProjectId(task.project_id ?? null)
-    setIsRecurring(task.is_recurring ?? false)
-    setRecurrencePattern(task.recurrence_pattern || 'daily')
-    setRecurrenceInterval(task.recurrence_interval || 1)
-    setRecurrenceEndDate(task.recurrence_end_date ? new Date(task.recurrence_end_date) : null)
-  }
+    syncFieldsFromTask(task)
+  }, [task, syncFieldsFromTask])
+
+  const handleEnterEdit = useCallback(() => {
+    if (!task) return
+    syncFieldsFromTask(task)
+    setActiveTab('details')
+    setIsEditing(true)
+  }, [task, syncFieldsFromTask])
+
+  const handleCancelEdit = useCallback(() => {
+    handleResetMain()
+    setIsEditing(false)
+  }, [handleResetMain])
 
   const handleStatusChange = (newStatus: TaskStatus) => {
     setIsStatusUserModified(task ? newStatus !== task.status : true)
@@ -362,24 +449,8 @@ export const TaskDetailModal: React.FC = () => {
     setErrorMsg(null)
   }
 
-  const handlePriorityChange = (newPriority: TaskPriority) => {
-    setPriority(newPriority)
-    setErrorMsg(null)
-  }
-
-  const handleProjectChange = (newProjectId: number | null) => {
-    setProjectId(newProjectId)
-    setErrorMsg(null)
-  }
-
-  const handleDueDateChange = (newDate: Date | null) => {
-    setDueDate(newDate)
-    setErrorMsg(null)
-  }
-
   const handleTitleBlur = () => {
-    const trimmed = title.trim()
-    if (!trimmed) {
+    if (!title.trim()) {
       setTitleError(t('taskDrawer.titleRequired'))
     } else {
       setTitleError(null)
@@ -390,12 +461,21 @@ export const TaskDetailModal: React.FC = () => {
     closeDrawer()
   }, [closeDrawer])
 
-  // Keyboard Escape listener: close subtask detail first, then task modal
+  // Keyboard Escape listener: Subtask edit -> Subtask detail -> Task edit -> Close modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isDrawerOpen) {
+        if (document.querySelector('.p-confirm-dialog, .p-dropdown-panel, .p-datepicker')) {
+          return
+        }
         if (activeSubtaskId !== null) {
-          setActiveSubtaskId(null)
+          if (isSubtaskEditing) {
+            setIsSubtaskEditing(false)
+          } else {
+            setActiveSubtaskId(null)
+          }
+        } else if (isEditing) {
+          handleCancelEdit()
         } else {
           handleClose()
         }
@@ -403,7 +483,7 @@ export const TaskDetailModal: React.FC = () => {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isDrawerOpen, activeSubtaskId, handleClose])
+  }, [isDrawerOpen, activeSubtaskId, isSubtaskEditing, isEditing, handleCancelEdit, handleClose])
 
   // Lock body scroll when modal is open
   useEffect(() => {
@@ -432,9 +512,10 @@ export const TaskDetailModal: React.FC = () => {
         payload: {
           title: title.trim(),
           description,
+          tags: normalizedDraftTags,
           status,
           priority,
-          due_date: isRecurring ? null : (dueDate ? dueDate.toISOString() : null),
+          due_date: isRecurring ? null : dueDate ? dueDate.toISOString() : null,
           project_id: projectId,
           is_recurring: isRecurring,
           recurrence_pattern: isRecurring ? recurrencePattern : null,
@@ -444,6 +525,7 @@ export const TaskDetailModal: React.FC = () => {
         }
       })
       setIsStatusUserModified(false)
+      setIsEditing(false)
     } catch (err) {
       setErrorMsg(getLocalizedErrorMessage(err, t))
     }
@@ -479,6 +561,7 @@ export const TaskDetailModal: React.FC = () => {
         payload: { progress_note: newProgressNote.trim() }
       })
       setNewProgressNote('')
+      setIsLogProgressOpen(false)
     } catch (err) {
       setErrorMsg(getLocalizedErrorMessage(err, t))
     }
@@ -493,12 +576,15 @@ export const TaskDetailModal: React.FC = () => {
         taskId: task.id,
         title: newSubtaskTitle.trim(),
         description: newSubtaskDescription.trim(),
-        dueDate: isRecurring ? null : (newSubtaskDueDate ? newSubtaskDueDate.toISOString() : null)
+        dueDate: isRecurring ? null : newSubtaskDueDate ? newSubtaskDueDate.toISOString() : null,
+        isSkippable: newSubtaskSkippable
       })
       setNewSubtaskTitle('')
       setNewSubtaskDescription('')
       setNewSubtaskDueDate(null)
+      setNewSubtaskSkippable(true)
       setIsAddingWithDetails(false)
+      setIsAddSubtaskOpen(false)
     } catch (err) {
       setErrorMsg(getLocalizedErrorMessage(err, t))
     }
@@ -524,6 +610,7 @@ export const TaskDetailModal: React.FC = () => {
             onSuccess: () => {
               if (activeSubtaskId === subtaskId) {
                 setActiveSubtaskId(null)
+                setIsSubtaskEditing(false)
               }
             }
           }
@@ -534,9 +621,12 @@ export const TaskDetailModal: React.FC = () => {
 
   if (!isDrawerOpen || !task) return null
 
-  const currentProject = projects.find((p) => p.id === projectId)
+  const activeProjectId = isEditing ? projectId : (task.project_id ?? null)
+  const currentProject = projects.find((p) => p.id === activeProjectId)
+  const displayStatus = isEditing ? status : task.status
+  const displayPriority = isEditing ? priority : task.priority
+  const priorityMeta = getPriorityBadgeMeta(displayPriority)
 
-  // Status Badge Helper
   const getStatusBadge = (st: TaskStatus) => {
     switch (st) {
       case 'done':
@@ -597,6 +687,19 @@ export const TaskDetailModal: React.FC = () => {
   const hasActiveSubtask =
     activeSubtaskId !== null && subtasksList.some((st) => st.id === activeSubtaskId)
 
+  const formatTimestamp = (iso?: string | null) => {
+    if (!iso) return '—'
+    return new Date(iso).toLocaleDateString(locale === 'id' ? 'id-ID' : 'en-US', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  }
+
+  const dueDateInfo = task.due_date ? getSmartDueDate(task.due_date, locale, t) : null
+
   return (
     <div
       onClick={handleClose}
@@ -613,9 +716,17 @@ export const TaskDetailModal: React.FC = () => {
             taskTitle={task.title}
             subtasks={subtasksList}
             activeSubtaskId={activeSubtaskId}
-            isRecurring={isRecurring}
-            onBack={() => setActiveSubtaskId(null)}
-            onSelectSubtask={(id) => setActiveSubtaskId(id)}
+            isRecurring={task.is_recurring ?? false}
+            isEditing={isSubtaskEditing}
+            onEditingChange={setIsSubtaskEditing}
+            onBack={() => {
+              setIsSubtaskEditing(false)
+              setActiveSubtaskId(null)
+            }}
+            onSelectSubtask={(id) => {
+              setIsSubtaskEditing(false)
+              setActiveSubtaskId(id)
+            }}
             onToggleComplete={(st, checked) =>
               toggleSubtaskMutation.mutate({
                 taskId: task.id,
@@ -635,711 +746,1052 @@ export const TaskDetailModal: React.FC = () => {
           />
         ) : (
           <>
-        {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 shrink-0">
-          {/* Left Badges */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => toggleFocusMutation.mutate(task.id)}
-              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                task.is_focus
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-500 shadow-xs'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 hover:text-amber-500'
-              }`}
-              data-pr-tooltip={
-                task.is_focus
-                  ? t('taskDrawer.unpinFocusTooltip')
-                  : t('taskDrawer.pinFocusTooltip')
-              }
-            >
-              <i className={`pi ${task.is_focus ? 'pi-star-fill' : 'pi-star'} text-xs`} />
-            </button>
+            {/* Modal Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 shrink-0">
+              {/* Left Badges */}
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => toggleFocusMutation.mutate(task.id)}
+                  className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                    task.is_focus
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-500 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 hover:text-amber-500'
+                  }`}
+                  data-pr-tooltip={
+                    task.is_focus
+                      ? t('taskDrawer.unpinFocusTooltip')
+                      : t('taskDrawer.pinFocusTooltip')
+                  }
+                >
+                  <i className={`pi ${task.is_focus ? 'pi-star-fill' : 'pi-star'} text-xs`} />
+                </button>
 
-            <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-              {t('taskDrawer.taskIdBadge', { id: task.id })}
-            </span>
+                <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                  {t('taskDrawer.taskIdBadge', { id: task.id })}
+                </span>
 
-            {/* Current Project Pill */}
-            {currentProject && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300">
+                {/* Current Project Pill */}
+                {currentProject && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: currentProject.color || '#6366f1' }}
+                    />
+                    <span className="truncate max-w-[150px]">{currentProject.name}</span>
+                  </span>
+                )}
+
+                {/* Status Pill */}
                 <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: currentProject.color || '#6366f1' }}
-                />
-                <span className="truncate max-w-[150px]">{currentProject.name}</span>
-              </span>
-            )}
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${getStatusBadge(
+                    displayStatus
+                  )}`}
+                >
+                  {t(`tasks.status.${displayStatus}`)}
+                </span>
 
-            {/* Status Pill */}
-            <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${getStatusBadge(
-                status
-              )}`}
-            >
-              {t(`tasks.status.${status}`)}
-            </span>
+                {/* Recurring Pill */}
+                {(task.recurring_task_id || task.is_recurring) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60">
+                    <i className="pi pi-sync text-[9px]" />
+                    <span>{t('tasks.recurringBadge')}</span>
+                  </span>
+                )}
 
-            {/* Recurring Pill */}
-            {(task.recurring_task_id || task.is_recurring) && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60">
-                <i className="pi pi-sync text-[9px]" />
-                <span>{t('tasks.recurringBadge')}</span>
-              </span>
-            )}
-          </div>
+                {/* Edit Mode Indicator */}
+                {isEditing && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    <i className="pi pi-pencil text-[9px]" />
+                    <span>{t('taskDrawer.editModeBadge')}</span>
+                  </span>
+                )}
+              </div>
 
-          {/* Center Tabs Switcher */}
-          <div className="flex items-center rounded-lg bg-slate-200/70 dark:bg-slate-800/80 p-0.5 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setActiveTab('details')}
-              className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'details'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <i className="pi pi-align-left text-[11px]" />
-              <span>{t('taskDrawer.tabDetails')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('activities')}
-              className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'activities'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <i className="pi pi-history text-[11px]" />
-              <span>{t('taskDrawer.tabActivities')}</span>
-            </button>
-          </div>
-
-          {/* Right Action Icons */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={deleteTaskMutation.isPending}
-              className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 cursor-pointer transition-colors"
-              data-pr-tooltip={t('taskDrawer.deleteTaskTooltip')}
-              title={t('taskDrawer.deleteTaskTooltip')}
-            >
-              <i className="pi pi-trash text-sm" />
-            </button>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer transition-colors"
-              data-pr-tooltip={t('taskDrawer.closeModalTooltip') || t('taskDrawer.closeDrawerTooltip')}
-              title={t('taskDrawer.closeModalTooltip') || t('taskDrawer.closeDrawerTooltip')}
-            >
-              <i className="pi pi-times text-sm" />
-            </button>
-          </div>
-        </div>
-
-        {/* Modal Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-          {errorMsg && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3.5 text-xs text-rose-600 dark:text-rose-400">
-              <i className="pi pi-exclamation-circle text-base mt-0.5 shrink-0" />
-              <span className="flex-1 font-medium leading-relaxed">{errorMsg}</span>
-              <button
-                type="button"
-                onClick={() => setErrorMsg(null)}
-                className="text-rose-500/70 hover:text-rose-500 cursor-pointer"
-              >
-                <i className="pi pi-times text-xs" />
-              </button>
-            </div>
-          )}
-
-          {/* Recurring Task Instance Info Banner */}
-          {(task.recurring_task_id || task.is_recurring) && task.due_date && (
-            <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-purple-200 dark:border-purple-800/60 bg-purple-50/80 dark:bg-purple-950/40 text-xs text-purple-900 dark:text-purple-200 animate-fade-in shadow-xs">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-6 h-6 rounded-lg bg-purple-600/10 dark:bg-purple-500/20 text-purple-600 dark:text-purple-300 flex items-center justify-center shrink-0">
-                  <i className="pi pi-sync text-xs" />
+              {/* Center Tabs Switcher (Hidden in Edit Mode for clean focus) */}
+              {!isEditing && (
+                <div className="flex items-center rounded-lg bg-slate-200/70 dark:bg-slate-800/80 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('details')}
+                    className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                      activeTab === 'details'
+                        ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <i className="pi pi-align-left text-[11px]" />
+                    <span>{t('taskDrawer.tabDetails')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('activities')}
+                    className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                      activeTab === 'activities'
+                        ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <i className="pi pi-history text-[11px]" />
+                    <span>{t('taskDrawer.tabActivities')}</span>
+                  </button>
                 </div>
-                <div className="min-w-0">
-                  <span className="font-semibold block truncate">
-                    {t('taskDrawer.recurringInstanceBanner', {
-                      pattern: task.recurrence_pattern
-                        ? t(`taskDrawer.patterns.${task.recurrence_pattern}`)
-                        : t('tasks.recurringBadge'),
-                      date: new Date(task.due_date).toLocaleDateString(
-                        locale === 'id' ? 'id-ID' : 'en-US',
-                        {
-                          weekday: 'long',
-                          day: 'numeric',
-                          month: 'long',
-                          year: 'numeric'
-                        }
-                      )
-                    })}
+              )}
+
+              {/* Right Action Icons */}
+              <div className="flex items-center gap-1.5">
+                {!isEditing ? (
+                  <button
+                    type="button"
+                    onClick={handleEnterEdit}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <i className="pi pi-pencil text-[11px]" />
+                    <span>{t('taskDrawer.editTask')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                  >
+                    <i className="pi pi-times text-[10px]" />
+                    <span>{t('taskDrawer.cancelEdit')}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={deleteTaskMutation.isPending}
+                  className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 cursor-pointer transition-colors"
+                  data-pr-tooltip={t('taskDrawer.deleteTaskTooltip')}
+                  title={t('taskDrawer.deleteTaskTooltip')}
+                >
+                  <i className="pi pi-trash text-sm" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer transition-colors"
+                  data-pr-tooltip={t('taskDrawer.closeModalTooltip') || t('taskDrawer.closeDrawerTooltip')}
+                  title={t('taskDrawer.closeModalTooltip') || t('taskDrawer.closeDrawerTooltip')}
+                >
+                  <i className="pi pi-times text-sm" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Scrollable Body */}
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+              {errorMsg && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3.5 text-xs text-rose-600 dark:text-rose-400">
+                  <i className="pi pi-exclamation-circle text-base mt-0.5 shrink-0" />
+                  <span className="flex-1 font-medium leading-relaxed">{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg(null)}
+                    className="text-rose-500/70 hover:text-rose-500 cursor-pointer"
+                  >
+                    <i className="pi pi-times text-xs" />
+                  </button>
+                </div>
+              )}
+
+              {/* Recurring Task Instance Info Banner */}
+              {(task.recurring_task_id || task.is_recurring) && task.due_date && (
+                <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-purple-200 dark:border-purple-800/60 bg-purple-50/80 dark:bg-purple-950/40 text-xs text-purple-900 dark:text-purple-200 animate-fade-in shadow-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-6 h-6 rounded-lg bg-purple-600/10 dark:bg-purple-500/20 text-purple-600 dark:text-purple-300 flex items-center justify-center shrink-0">
+                      <i className="pi pi-sync text-xs" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="font-semibold block truncate">
+                        {t('taskDrawer.recurringInstanceBanner', {
+                          pattern: task.recurrence_pattern
+                            ? t(`taskDrawer.patterns.${task.recurrence_pattern}`)
+                            : t('tasks.recurringBadge'),
+                          date: new Date(task.due_date).toLocaleDateString(
+                            locale === 'id' ? 'id-ID' : 'en-US',
+                            {
+                              weekday: 'long',
+                              day: 'numeric',
+                              month: 'long',
+                              year: 'numeric'
+                            }
+                          )
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 border border-purple-200 dark:border-purple-800/80 font-medium shrink-0">
+                    {getSmartDueDate(task.due_date, locale, t).text}
                   </span>
                 </div>
-              </div>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 border border-purple-200 dark:border-purple-800/80 font-medium shrink-0">
-                {getSmartDueDate(task.due_date, locale, t).text}
-              </span>
-            </div>
-          )}
+              )}
 
-          {activeTab === 'activities' ? (
-            <div className="p-2">
-              <TaskActivityTimeline taskId={task.id} />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Column (Span 7): Title, Description, Subtasks, Progress Note */}
-              <div className="lg:col-span-7 space-y-6">
-                {/* Title Input */}
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                    {t('taskDrawer.titleLabel')} <span className="text-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={title}
-                    onChange={(e) => {
-                      setTitle(e.target.value)
-                      if (e.target.value.trim()) setTitleError(null)
-                    }}
-                    onBlur={handleTitleBlur}
-                    placeholder={`${t('taskDrawer.titleLabel')}...`}
-                    className={`w-full text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 bg-transparent border-b ${
-                      titleError
-                        ? 'border-rose-500'
-                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 focus:border-indigo-500'
-                    } pb-1.5 focus:outline-none transition-colors`}
-                  />
-                  {titleError && (
-                    <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1">
-                      <i className="pi pi-exclamation-circle text-[10px]" /> {titleError}
-                    </p>
-                  )}
+              {!isEditing && activeTab === 'activities' ? (
+                <div className="p-2">
+                  <TaskActivityTimeline taskId={task.id} />
                 </div>
-
-                {/* Description (Flex Markdown Full-Read + Edit) */}
-                <FlexMarkdownEditor
-                  value={description}
-                  onChange={setDescription}
-                  label={t('taskDrawer.descriptionPlaceholder')}
-                  placeholder={t('taskDrawer.descriptionPlaceholder')}
-                  defaultMode="preview"
-                  resetKey={task.id}
-                  minRows={5}
-                />
-
-                {/* Checklist Subtasks */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 shadow-xs">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                      <i className="pi pi-check-square text-indigo-500 dark:text-indigo-400" />
-                      <span>
-                        {t('taskDrawer.subtasksChecklist', {
-                          completed: task.subtasks_completed,
-                          total: task.subtasks_count
-                        })}
-                        {Boolean(task.subtasks_cancelled && task.subtasks_cancelled > 0) && (
-                          <span className="ml-1.5 text-xs text-amber-600 dark:text-amber-400 font-normal">
-                            • {task.subtasks_cancelled} {t('taskDrawer.subtaskSkipped').toLowerCase()}
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                    <span className="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/50 dark:border-indigo-800/50">
-                      {task.progress_percent}%
-                    </span>
-                  </div>
-
-                  {/* Progress Bar */}
-                  <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden mb-3.5">
-                    <div
-                      className="h-full bg-gradient-to-r from-indigo-500 to-indigo-600 transition-all duration-300"
-                      style={{ width: `${task.progress_percent}%` }}
-                    />
-                  </div>
-
-                  {/* Subtask Items List */}
-                  <div className="space-y-2 mb-3.5 max-h-[420px] overflow-y-auto pr-1">
-                    {subtasksList.map((st, idx) => (
-                      <SubtaskItemRow
-                        key={st.id}
-                        subtask={st}
-                        index={idx}
-                        total={subtasksList.length}
-                        isDragging={draggedSubtaskId === st.id}
-                        dropPosition={dragOverSubtask?.id === st.id ? dragOverSubtask.position : null}
-                        onDragStart={() => setDraggedSubtaskId(st.id)}
-                        onDragOver={(e) => {
-                          e.preventDefault()
-                          if (draggedSubtaskId === null || draggedSubtaskId === st.id) return
-                          const rect = e.currentTarget.getBoundingClientRect()
-                          const pos = e.clientY - rect.top > rect.height / 2 ? 'below' : 'above'
-                          if (dragOverSubtask?.id !== st.id || dragOverSubtask.position !== pos) {
-                            setDragOverSubtask({ id: st.id, position: pos })
-                          }
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault()
-                          const pos = dragOverSubtask?.id === st.id ? dragOverSubtask.position : 'below'
-                          handleSubtaskDrop(st.id, pos)
-                        }}
-                        onDragEnd={() => {
-                          setDraggedSubtaskId(null)
-                          setDragOverSubtask(null)
-                        }}
-                        onMoveUp={() => handleReorderSubtask(idx, idx - 1)}
-                        onMoveDown={() => handleReorderSubtask(idx, idx + 1)}
-                        onOpenDetail={() => setActiveSubtaskId(st.id)}
-                        onToggle={(checked) =>
-                          toggleSubtaskMutation.mutate({
-                            taskId: task.id,
-                            subtaskId: st.id,
-                            isCompleted: checked
-                          })
-                        }
-                        onToggleCancel={(cancelled) =>
-                          updateSubtaskMutation.mutateAsync({
-                            taskId: task.id,
-                            subtaskId: st.id,
-                            isCancelled: cancelled
-                          })
-                        }
-                        onDelete={handleDeleteSubtask}
-                      />
-                    ))}
-                    {(!task.subtasks || task.subtasks.length === 0) && (
-                      <p className="text-xs text-slate-400 dark:text-slate-500 text-center py-3 italic">
-                        {t('taskDrawer.addSubtaskPlaceholder')}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Add Subtask Input Form */}
-                  <form onSubmit={handleAddSubtaskSubmit} className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newSubtaskTitle}
-                        onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                        placeholder={t('taskDrawer.addSubtaskPlaceholder')}
-                        className="flex-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingWithDetails(!isAddingWithDetails)}
-                        data-pr-tooltip={t('taskDrawer.subtaskDetails')}
-                        className={`px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer ${
-                          isAddingWithDetails
-                            ? 'bg-indigo-50 dark:bg-indigo-950/70 border-indigo-400 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 font-medium'
-                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              ) : !isEditing ? (
+                /* ===================== VIEW MODE (CLEAN READ-ONLY FOCUS) ===================== */
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* Left Column (Span 8): Title, Tags, Read-Only Description, Checklist, Progress Note */}
+                  <div className="lg:col-span-8 space-y-6">
+                    {/* Read-only Title & Tags */}
+                    <div className="space-y-2.5">
+                      <h2
+                        className={`text-xl sm:text-2xl font-bold leading-snug break-words ${
+                          task.status === 'done'
+                            ? 'line-through text-slate-400 dark:text-slate-500'
+                            : 'text-slate-900 dark:text-slate-100'
                         }`}
-                        title={t('taskDrawer.subtaskDetails')}
                       >
-                        <i className="pi pi-sliders-h text-xs" />
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={addSubtaskMutation.isPending || !newSubtaskTitle.trim()}
-                        data-pr-tooltip={t('taskDrawer.addSubtaskTooltip')}
-                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                      >
-                        {addSubtaskMutation.isPending && (
-                          <i className="pi pi-spin pi-spinner text-xs" />
-                        )}
-                        {t('taskDrawer.add')}
-                      </button>
+                        {task.title}
+                      </h2>
+
+                      {Array.isArray(task.tags) && task.tags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {task.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
-                    {/* Optional additional details when creating subtask */}
-                    {isAddingWithDetails && (
-                      <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 space-y-2.5 animate-fade-in text-xs">
+                    {/* Pure Read-Only Description (No click-to-edit / No editor toolbar) */}
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('taskModal.descriptionLabel')}
+                      </span>
+                      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4">
+                        {task.description && task.description.trim() ? (
+                          <FlexMarkdownView content={task.description} />
+                        ) : (
+                          <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                            {t('taskDrawer.noDescription')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Checklist Subtasks */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 shadow-xs">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                          <i className="pi pi-check-square text-indigo-500 dark:text-indigo-400" />
+                          <span>
+                            {t('taskDrawer.subtasksChecklist', {
+                              completed: task.subtasks_completed,
+                              total: task.subtasks_count
+                            })}
+                            {Boolean(task.subtasks_cancelled && task.subtasks_cancelled > 0) && (
+                              <span className="ml-1.5 text-xs text-amber-600 dark:text-amber-400 font-normal">
+                                • {task.subtasks_cancelled} {t('taskDrawer.subtaskSkipped').toLowerCase()}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsAddSubtaskOpen((prev) => !prev)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                              isAddSubtaskOpen
+                                ? 'bg-indigo-50 dark:bg-indigo-950/70 border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300'
+                                : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-300 hover:text-indigo-600'
+                            }`}
+                          >
+                            <i className={`pi ${isAddSubtaskOpen ? 'pi-minus' : 'pi-plus'} text-[9px]`} />
+                            <span>{t('taskDrawer.addSubtaskBtn')}</span>
+                          </button>
+
+                          <span className="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/50 dark:border-indigo-800/50">
+                            {task.progress_percent}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden mb-3.5">
+                        <div
+                          className="h-full bg-gradient-to-r from-indigo-500 to-indigo-600 transition-all duration-300"
+                          style={{ width: `${task.progress_percent}%` }}
+                        />
+                      </div>
+
+                      {/* Subtask Items List */}
+                      <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                        {subtasksList.map((st, idx) => (
+                          <SubtaskItemRow
+                            key={st.id}
+                            subtask={st}
+                            index={idx}
+                            total={subtasksList.length}
+                            isDragging={draggedSubtaskId === st.id}
+                            dropPosition={
+                              dragOverSubtask?.id === st.id ? dragOverSubtask.position : null
+                            }
+                            onDragStart={() => setDraggedSubtaskId(st.id)}
+                            onDragOver={(e) => {
+                              e.preventDefault()
+                              if (draggedSubtaskId === null || draggedSubtaskId === st.id) return
+                              const rect = e.currentTarget.getBoundingClientRect()
+                              const pos = e.clientY - rect.top > rect.height / 2 ? 'below' : 'above'
+                              if (dragOverSubtask?.id !== st.id || dragOverSubtask.position !== pos) {
+                                setDragOverSubtask({ id: st.id, position: pos })
+                              }
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault()
+                              const pos =
+                                dragOverSubtask?.id === st.id ? dragOverSubtask.position : 'below'
+                              handleSubtaskDrop(st.id, pos)
+                            }}
+                            onDragEnd={() => {
+                              setDraggedSubtaskId(null)
+                              setDragOverSubtask(null)
+                            }}
+                            onMoveUp={() => handleReorderSubtask(idx, idx - 1)}
+                            onMoveDown={() => handleReorderSubtask(idx, idx + 1)}
+                            onOpenDetail={() => {
+                              setIsSubtaskEditing(false)
+                              setActiveSubtaskId(st.id)
+                            }}
+                            onToggle={(checked) =>
+                              toggleSubtaskMutation.mutate({
+                                taskId: task.id,
+                                subtaskId: st.id,
+                                isCompleted: checked
+                              })
+                            }
+                            onToggleCancel={(cancelled) =>
+                              updateSubtaskMutation.mutateAsync({
+                                taskId: task.id,
+                                subtaskId: st.id,
+                                isCancelled: cancelled
+                              })
+                            }
+                            onDelete={handleDeleteSubtask}
+                          />
+                        ))}
+                        {(!task.subtasks || task.subtasks.length === 0) && (
+                          <p className="text-xs text-slate-400 dark:text-slate-500 text-center py-3 italic">
+                            {t('taskDrawer.addSubtaskPlaceholder')}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Collapsible Add Subtask Form */}
+                      {isAddSubtaskOpen && (
+                        <form
+                          onSubmit={handleAddSubtaskSubmit}
+                          className="space-y-2.5 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/70 animate-fade-in"
+                        >
+                          <div className="flex gap-2">
+                            <InputText
+                              autoFocus
+                              value={newSubtaskTitle}
+                              onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                              placeholder={t('taskDrawer.addSubtaskPlaceholder')}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setIsAddingWithDetails(!isAddingWithDetails)}
+                              data-pr-tooltip={t('taskDrawer.subtaskDetails')}
+                              className={`px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer shrink-0 ${
+                                isAddingWithDetails
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/70 border-indigo-400 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 font-medium'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                              }`}
+                              title={t('taskDrawer.subtaskDetails')}
+                            >
+                              <i className="pi pi-sliders-h text-xs" />
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={addSubtaskMutation.isPending || !newSubtaskTitle.trim()}
+                              data-pr-tooltip={t('taskDrawer.addSubtaskTooltip')}
+                              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer shrink-0"
+                            >
+                              {addSubtaskMutation.isPending && (
+                                <i className="pi pi-spin pi-spinner text-xs" />
+                              )}
+                              {t('taskDrawer.add')}
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between px-0.5">
+                            <label
+                              htmlFor={newSubtaskSkippableId}
+                              className="flex items-center gap-2 cursor-pointer select-none"
+                            >
+                              <Checkbox
+                                inputId={newSubtaskSkippableId}
+                                checked={newSubtaskSkippable}
+                                onChange={(e) => setNewSubtaskSkippable(Boolean(e.checked))}
+                              />
+                              <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                                {t('recurring.form.subtaskSkippableLabel')}
+                              </span>
+                            </label>
+                            {!newSubtaskSkippable && (
+                              <span className="text-[10px] text-rose-500 dark:text-rose-400 font-medium">
+                                {t('recurring.form.subtaskMandatoryNote')}
+                              </span>
+                            )}
+                          </div>
+
+                          {isAddingWithDetails && (
+                            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 space-y-2.5 animate-fade-in text-xs">
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                                  {t('taskDrawer.subtaskDetails')}
+                                </label>
+                                <InputTextarea
+                                  rows={2}
+                                  autoResize
+                                  value={newSubtaskDescription}
+                                  onChange={(e) => setNewSubtaskDescription(e.target.value)}
+                                  placeholder={t('taskDrawer.subtaskDescriptionPlaceholder')}
+                                />
+                              </div>
+                              {!task.is_recurring && (
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                                    {t('taskDrawer.subtaskDueDate')}
+                                  </label>
+                                  <Calendar
+                                    value={newSubtaskDueDate}
+                                    onChange={(e) => setNewSubtaskDueDate(e.value as Date | null)}
+                                    showTime
+                                    hourFormat="24"
+                                    placeholder={t('taskDrawer.subtaskDueDatePlaceholder')}
+                                    className="w-full text-xs"
+                                    showIcon
+                                    showButtonBar
+                                    appendTo={document.body}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </form>
+                      )}
+                    </div>
+
+                    {/* Progress Logging Card (Read-Only + Collapsible Input) */}
+                    <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
+                      <div className="flex items-center justify-between gap-2 mb-2.5">
+                        <span className="text-xs sm:text-sm font-semibold text-indigo-950 dark:text-indigo-200 flex items-center gap-2">
+                          <i className="pi pi-history text-indigo-600 dark:text-indigo-400" />
+                          {t('taskDrawer.lastProgressNote')}
+                        </span>
+
+                        <div className="flex items-center gap-2">
+                          {task.last_progress_at && (
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                              {new Date(task.last_progress_at).toLocaleTimeString(
+                                locale === 'id' ? 'id-ID' : 'en-US',
+                                {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  day: 'numeric',
+                                  month: 'short'
+                                }
+                              )}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setIsLogProgressOpen((prev) => !prev)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                              isLogProgressOpen
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'bg-white dark:bg-slate-900 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60'
+                            }`}
+                          >
+                            <i className={`pi ${isLogProgressOpen ? 'pi-minus' : 'pi-plus'} text-[9px]`} />
+                            <span>{t('taskDrawer.addProgressLog')}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {task.last_progress_note ? (
+                        <div className="p-3 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 shadow-xs">
+                          <p className="font-semibold text-indigo-600 dark:text-indigo-400 text-[11px] mb-1">
+                            {t('taskDrawer.lastWorkedOn')}
+                          </p>
+                          <FlexMarkdownView content={task.last_progress_note} compact />
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {t('taskDrawer.noLogYet')}
+                        </p>
+                      )}
+
+                      {isLogProgressOpen && (
+                        <form
+                          onSubmit={handleLogProgressSubmit}
+                          className="flex gap-2 mt-3 pt-3 border-t border-indigo-200/60 dark:border-indigo-800/40 animate-fade-in"
+                        >
+                          <InputText
+                            autoFocus
+                            value={newProgressNote}
+                            onChange={(e) => setNewProgressNote(e.target.value)}
+                            placeholder={t('taskDrawer.progressPlaceholder')}
+                          />
+                          <button
+                            type="submit"
+                            disabled={logProgressMutation.isPending || !newProgressNote.trim()}
+                            data-pr-tooltip={t('taskDrawer.saveProgressTooltip')}
+                            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer shrink-0"
+                          >
+                            {logProgressMutation.isPending && (
+                              <i className="pi pi-spin pi-spinner text-xs" />
+                            )}
+                            {t('taskDrawer.saveProgressNote')}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Column (Span 4): Read-Only Attributes Summary + Reminders */}
+                  <div className="lg:col-span-4 space-y-5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-3.5 shadow-xs">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          {t('taskDrawer.taskAttributesTitle')}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={handleEnterEdit}
+                          className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
+                        >
+                          <i className="pi pi-pencil text-[9px]" />
+                          {t('taskDrawer.editTask')}
+                        </button>
+                      </div>
+
+                      <dl className="space-y-3 text-xs">
+                        {/* Status */}
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-500 dark:text-slate-400">
+                            {t('taskDrawer.status')}
+                          </dt>
+                          <dd>
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold border ${getStatusBadge(
+                                task.status
+                              )}`}
+                            >
+                              {t(`tasks.status.${task.status}`)}
+                            </span>
+                          </dd>
+                        </div>
+
+                        {/* Priority */}
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-500 dark:text-slate-400">
+                            {t('taskDrawer.priority')}
+                          </dt>
+                          <dd className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                            <i className={`pi ${priorityMeta.icon} text-xs ${priorityMeta.colorClass}`} />
+                            <span>{t(`tasks.priority.${task.priority}`)}</span>
+                          </dd>
+                        </div>
+
+                        {/* Project */}
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-500 dark:text-slate-400">
+                            {t('taskDrawer.projectLabel')}
+                          </dt>
+                          <dd className="min-w-0 text-right">
+                            {currentProject ? (
+                              <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: currentProject.color || '#6366f1' }}
+                                />
+                                <span className="truncate max-w-[160px]">{currentProject.name}</span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 dark:text-slate-500">
+                                {t('taskDrawer.noProjectOption')}
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+
+                        {/* Due Date */}
+                        {!task.is_recurring && (
+                          <div className="flex items-start justify-between gap-2">
+                            <dt className="text-slate-500 dark:text-slate-400">
+                              {t('taskDrawer.dueDate')}
+                            </dt>
+                            <dd className="text-right">
+                              {task.due_date ? (
+                                <div className="space-y-1">
+                                  <span className="block font-medium text-slate-800 dark:text-slate-200">
+                                    {formatTimestamp(task.due_date)}
+                                  </span>
+                                  {dueDateInfo && (
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                        dueDateInfo.isOverdue
+                                          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                                          : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300'
+                                      }`}
+                                    >
+                                      {dueDateInfo.text}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 dark:text-slate-500">
+                                  {t('taskDrawer.noDueDate')}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                        )}
+
+                        {/* Recurrence */}
+                        {(task.is_recurring || task.recurring_task_id) && (
+                          <div className="flex items-center justify-between gap-2">
+                            <dt className="text-slate-500 dark:text-slate-400">
+                              {t('taskDrawer.repeatTaskLabel')}
+                            </dt>
+                            <dd className="font-medium text-purple-600 dark:text-purple-300">
+                              {task.recurrence_pattern
+                                ? t(`taskDrawer.patterns.${task.recurrence_pattern}`)
+                                : t('tasks.recurringBadge')}
+                              {(task.recurrence_interval || 1) > 1
+                                ? ` (x${task.recurrence_interval})`
+                                : ''}
+                            </dd>
+                          </div>
+                        )}
+
+                        {/* Timestamps */}
+                        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5 text-[11px]">
+                          <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+                            <span>{t('taskDrawer.createdAt')}</span>
+                            <span className="font-mono">{formatTimestamp(task.created_at)}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+                            <span>{t('taskDrawer.updatedAt')}</span>
+                            <span className="font-mono">{formatTimestamp(task.updated_at)}</span>
+                          </div>
+                        </div>
+                      </dl>
+                    </div>
+
+                    {/* Task Reminders Section */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 shadow-xs">
+                      <TaskReminderSection
+                        taskId={task.id}
+                        taskTitle={task.title}
+                        dueDate={task.due_date}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* ===================== EDIT MODE (FULL PRIMEREACT FORM) ===================== */
+                <form id="task-detail-edit-form" onSubmit={handleSubmitMain}>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    {/* Left Column (Span 7): Title, Description, Tags */}
+                    <div className="lg:col-span-7 space-y-5">
+                      <div>
+                        <label
+                          htmlFor={titleInputId}
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5"
+                        >
+                          {t('taskDrawer.titleLabel')}{' '}
+                          <span className="text-rose-500 font-bold">*</span>
+                        </label>
+                        <InputText
+                          id={titleInputId}
+                          autoFocus
+                          value={title}
+                          invalid={Boolean(titleError)}
+                          onChange={(e) => {
+                            setTitle(e.target.value)
+                            if (e.target.value.trim()) setTitleError(null)
+                          }}
+                          onBlur={handleTitleBlur}
+                          placeholder={`${t('taskDrawer.titleLabel')}...`}
+                          className="text-base! sm:text-lg! font-bold!"
+                        />
+                        {titleError && (
+                          <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1">
+                            <i className="pi pi-exclamation-circle text-[10px]" /> {titleError}
+                          </p>
+                        )}
+                      </div>
+
+                      <FlexMarkdownEditor
+                        value={description}
+                        onChange={setDescription}
+                        label={t('taskDrawer.descriptionPlaceholder')}
+                        placeholder={t('taskDrawer.descriptionPlaceholder')}
+                        defaultMode="edit"
+                        resetKey={`edit-${task.id}`}
+                        minRows={6}
+                      />
+
+                      <div>
+                        <label
+                          htmlFor={tagsInputId}
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5"
+                        >
+                          {t('taskDrawer.tagsLabel')}
+                        </label>
+                        <Chips
+                          inputId={tagsInputId}
+                          value={tags}
+                          onChange={(e) =>
+                            setTags(
+                              (e.value || []).map((v) => v.trim().toLowerCase()).filter(Boolean)
+                            )
+                          }
+                          separator=","
+                          addOnBlur
+                          allowDuplicate={false}
+                          placeholder={t('taskDrawer.tagsPlaceholder')}
+                          className="w-full"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Right Column (Span 5): PrimeReact Attributes & Recurrence */}
+                    <div className="lg:col-span-5 space-y-5">
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-3.5 shadow-xs">
+                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          {t('taskDrawer.taskAttributesTitle')}
+                        </h4>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label
+                              htmlFor={statusSelectId}
+                              className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                            >
+                              {t('taskDrawer.status')}
+                            </label>
+                            <Dropdown
+                              inputId={statusSelectId}
+                              value={status}
+                              options={statusOptions}
+                              onChange={(e) => handleStatusChange(e.value as TaskStatus)}
+                              itemTemplate={statusOptionTemplate}
+                              valueTemplate={(opt) => statusOptionTemplate(opt)}
+                              appendTo={document.body}
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor={prioritySelectId}
+                              className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                            >
+                              {t('taskDrawer.priority')}
+                            </label>
+                            <Dropdown
+                              inputId={prioritySelectId}
+                              value={priority}
+                              options={priorityOptions}
+                              onChange={(e) => {
+                                setPriority(e.value as TaskPriority)
+                                setErrorMsg(null)
+                              }}
+                              itemTemplate={priorityOptionTemplate}
+                              valueTemplate={(opt) => priorityOptionTemplate(opt)}
+                              appendTo={document.body}
+                            />
+                          </div>
+                        </div>
+
                         <div>
-                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                            {t('taskDrawer.subtaskDetails')}
+                          <label
+                            htmlFor={projectSelectId}
+                            className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            {t('taskDrawer.projectLabel')}
                           </label>
-                          <textarea
-                            rows={2}
-                            value={newSubtaskDescription}
-                            onChange={(e) => setNewSubtaskDescription(e.target.value)}
-                            placeholder={t('taskDrawer.subtaskDescriptionPlaceholder')}
-                            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none resize-none"
+                          <Dropdown
+                            inputId={projectSelectId}
+                            value={projectId}
+                            options={projectOptions}
+                            onChange={(e) => {
+                              setProjectId((e.value as number | null) ?? null)
+                              setErrorMsg(null)
+                            }}
+                            filter={projects.length > 5}
+                            showClear={projectId !== null}
+                            placeholder={t('taskDrawer.noProjectOption')}
+                            itemTemplate={(opt) =>
+                              projectOptionTemplate(opt, t('taskDrawer.noProjectOption'))
+                            }
+                            valueTemplate={(opt) =>
+                              projectOptionTemplate(opt, t('taskDrawer.noProjectOption'))
+                            }
+                            appendTo={document.body}
                           />
                         </div>
+
                         {!isRecurring && (
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                              {t('taskDrawer.subtaskDueDate')}
-                            </label>
+                            <div className="flex items-center justify-between mb-1">
+                              <label
+                                htmlFor={dueDateId}
+                                className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                              >
+                                {t('taskDrawer.dueDate')}
+                              </label>
+                              {dueDate && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDueDate(null)
+                                    setErrorMsg(null)
+                                  }}
+                                  className="text-[10px] text-slate-400 hover:text-rose-500 flex items-center gap-1 transition-colors cursor-pointer"
+                                  title={t('common.clear')}
+                                >
+                                  <i className="pi pi-times text-[9px]" />
+                                  <span>{t('common.clear')}</span>
+                                </button>
+                              )}
+                            </div>
                             <Calendar
-                              value={newSubtaskDueDate}
-                              onChange={(e) => setNewSubtaskDueDate(e.value as Date | null)}
+                              inputId={dueDateId}
+                              value={dueDate}
+                              onChange={(e) => {
+                                setDueDate((e.value as Date) || null)
+                                setErrorMsg(null)
+                              }}
                               showTime
                               hourFormat="24"
-                              placeholder={t('taskDrawer.subtaskDueDatePlaceholder')}
-                              className="w-full text-xs"
-                              inputClassName="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-indigo-500 focus:outline-none"
                               showIcon
+                              dateFormat="dd/mm/yy"
+                              locale={locale}
+                              placeholder={t('taskDrawer.dueDate')}
+                              className="w-full text-xs"
+                              touchUI={false}
                               showButtonBar
+                              appendTo={document.body}
                             />
                           </div>
                         )}
                       </div>
-                    )}
-                  </form>
-                </div>
 
-                {/* Progress Logging Card */}
-                <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-xs sm:text-sm font-semibold text-indigo-950 dark:text-indigo-200 flex items-center gap-2">
-                      <i className="pi pi-history text-indigo-600 dark:text-indigo-400" />
-                      {t('taskDrawer.lastProgressNote')}
-                    </span>
-                    {task.last_progress_at && (
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                        {new Date(task.last_progress_at).toLocaleTimeString(
-                          locale === 'id' ? 'id-ID' : 'en-US',
-                          {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            day: 'numeric',
-                            month: 'short'
-                          }
-                        )}
-                      </span>
-                    )}
-                  </div>
-
-                  {task.last_progress_note ? (
-                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 mb-3 shadow-xs">
-                      <p className="font-semibold text-indigo-600 dark:text-indigo-400 text-[11px] mb-1">
-                        {t('taskDrawer.lastWorkedOn')}
-                      </p>
-                      <FlexMarkdownView content={task.last_progress_note} compact />
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">{t('taskDrawer.noLogYet')}</p>
-                  )}
-
-                  {/* Quick Update Log Form */}
-                  <form onSubmit={handleLogProgressSubmit} className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newProgressNote}
-                      onChange={(e) => setNewProgressNote(e.target.value)}
-                      placeholder={t('taskDrawer.progressPlaceholder')}
-                      className="flex-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={logProgressMutation.isPending || !newProgressNote.trim()}
-                      data-pr-tooltip={t('taskDrawer.saveProgressTooltip')}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer shrink-0"
-                    >
-                      {logProgressMutation.isPending && (
-                        <i className="pi pi-spin pi-spinner text-xs" />
-                      )}
-                      {t('taskDrawer.saveProgressNote')}
-                    </button>
-                  </form>
-                </div>
-              </div>
-
-              {/* Right Column (Span 5): Status, Priority, Due Date, Project, Repeat, Reminders */}
-              <div className="lg:col-span-5 space-y-5">
-                {/* Status, Priority, Project, Due Date Attributes Card */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-3.5 shadow-xs">
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {t('taskDrawer.taskAttributesTitle')}
-                  </h4>
-
-                  {/* Status & Priority Row */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        {t('taskDrawer.status')}
-                      </label>
-                      <select
-                        value={status}
-                        onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                      >
-                        <option value="backlog">{t('tasks.status.backlog')}</option>
-                        <option value="todo">{t('tasks.status.todo')}</option>
-                        <option value="in_progress">{t('tasks.status.in_progress')}</option>
-                        <option value="review">{t('tasks.status.review')}</option>
-                        <option value="done">{t('tasks.status.done')}</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        {t('taskDrawer.priority')}
-                      </label>
-                      <select
-                        value={priority}
-                        onChange={(e) => handlePriorityChange(e.target.value as TaskPriority)}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                      >
-                        <option value="low">{t('tasks.priority.low')}</option>
-                        <option value="medium">{t('tasks.priority.medium')}</option>
-                        <option value="high">{t('tasks.priority.high')}</option>
-                        <option value="urgent">{t('tasks.priority.urgent')}</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Project Selector */}
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      {t('taskDrawer.projectLabel')}
-                    </label>
-                    <select
-                      value={projectId !== null && projectId !== undefined ? String(projectId) : ''}
-                      onChange={(e) => {
-                        const next = e.target.value ? parseInt(e.target.value, 10) : null
-                        handleProjectChange(next)
-                      }}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                    >
-                      <option value="">{t('taskDrawer.noProjectOption')}</option>
-                      {projects.map((p) => (
-                        <option key={p.id} value={String(p.id)}>
-                          📁 {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Due Date Calendar */}
-                  {!isRecurring && (
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                          {t('taskDrawer.dueDate')}
-                        </label>
-                        {dueDate && (
-                          <button
-                            type="button"
-                            onClick={() => handleDueDateChange(null)}
-                            className="text-[10px] text-slate-400 hover:text-rose-500 flex items-center gap-1 transition-colors cursor-pointer"
-                            title={t('common.clear')}
-                          >
-                            <i className="pi pi-times text-[9px]" />
-                            <span>{t('common.clear')}</span>
-                          </button>
-                        )}
-                      </div>
-                      <Calendar
-                        value={dueDate}
-                        onChange={(e) => handleDueDateChange((e.value as Date) || null)}
-                        showTime
-                        hourFormat="24"
-                        showIcon
-                        dateFormat="dd/mm/yy"
-                        locale={locale}
-                        placeholder={t('taskDrawer.dueDate')}
-                        className="w-full text-xs"
-                        inputClassName="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                        touchUI={false}
-                        showButtonBar
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Repeat Task Section */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 transition-all shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
-                          isRecurring
-                            ? 'bg-indigo-600 text-white shadow-xs'
-                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        <i className="pi pi-sync text-xs" />
-                      </div>
-                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        {t('taskDrawer.repeatTaskLabel')}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={isRecurring}
-                      onClick={() => setIsRecurring(!isRecurring)}
-                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        isRecurring ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
-                      }`}
-                    >
-                      <span
-                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                          isRecurring ? 'translate-x-4' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-
-                  {isRecurring && (
-                    <div className="mt-3.5 pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3 animate-fade-in">
-                      {/* Pattern Selector */}
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                          {t('taskDrawer.repeatPatternLabel')}
-                        </label>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                          {(['daily', 'weekdays', 'weekly', 'monthly'] as const).map((pat) => (
-                            <button
-                              key={pat}
-                              type="button"
-                              onClick={() => setRecurrencePattern(pat)}
-                              className={`px-2 py-1.5 rounded-lg text-xs font-medium transition-all text-center cursor-pointer ${
-                                recurrencePattern === pat
-                                  ? 'bg-indigo-600 text-white shadow-xs font-semibold'
-                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      {/* Repeat Task Section */}
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 transition-all shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
+                                isRecurring
+                                  ? 'bg-indigo-600 text-white shadow-xs'
+                                  : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                               }`}
                             >
-                              {t(`taskDrawer.patterns.${pat}`)}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Interval & End Date */}
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                            {t('taskDrawer.repeatIntervalLabel')}
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={365}
-                            value={recurrenceInterval}
-                            onChange={(e) =>
-                              setRecurrenceInterval(Math.max(1, parseInt(e.target.value, 10) || 1))
-                            }
-                            className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                              {t('taskDrawer.repeatEndDateLabel')}
-                            </label>
-                            {recurrenceEndDate && (
-                              <button
-                                type="button"
-                                onClick={() => setRecurrenceEndDate(null)}
-                                className="text-[10px] text-slate-400 hover:text-rose-500 flex items-center gap-1 transition-colors cursor-pointer"
-                                title={t('common.clear')}
-                              >
-                                <i className="pi pi-times text-[9px]" />
-                                <span>{t('common.clear')}</span>
-                              </button>
-                            )}
+                              <i className="pi pi-sync text-xs" />
+                            </div>
+                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                              {t('taskDrawer.repeatTaskLabel')}
+                            </span>
                           </div>
-                          <Calendar
-                            value={recurrenceEndDate}
-                            onChange={(e) => setRecurrenceEndDate((e.value as Date) || null)}
-                            showIcon
-                            showButtonBar
-                            dateFormat="dd/mm/yy"
-                            locale={locale}
-                            placeholder="DD/MM/YYYY"
-                            className="w-full text-xs"
-                            inputClassName="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
+
+                          <InputSwitch
+                            checked={isRecurring}
+                            onChange={(e) => setIsRecurring(Boolean(e.value))}
+                            aria-label={t('taskDrawer.repeatTaskLabel')}
                           />
                         </div>
+
+                        {isRecurring && (
+                          <div className="mt-3.5 pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3 animate-fade-in">
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                                {t('taskDrawer.repeatPatternLabel')}
+                              </label>
+                              <SelectButton
+                                value={recurrencePattern}
+                                options={patternOptions}
+                                allowEmpty={false}
+                                onChange={(e) => {
+                                  if (e.value) setRecurrencePattern(e.value as RecurrencePattern)
+                                }}
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div>
+                                <label
+                                  htmlFor={intervalId}
+                                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                                >
+                                  {t('taskDrawer.repeatIntervalLabel')}
+                                </label>
+                                <InputNumber
+                                  inputId={intervalId}
+                                  min={1}
+                                  max={365}
+                                  value={recurrenceInterval}
+                                  onValueChange={(e) =>
+                                    setRecurrenceInterval(Math.max(1, Number(e.value) || 1))
+                                  }
+                                  showButtons
+                                  buttonLayout="horizontal"
+                                  decrementButtonIcon="pi pi-minus text-[10px]"
+                                  incrementButtonIcon="pi pi-plus text-[10px]"
+                                />
+                              </div>
+
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                                    {t('taskDrawer.repeatEndDateLabel')}
+                                  </label>
+                                  {recurrenceEndDate && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setRecurrenceEndDate(null)}
+                                      className="text-[10px] text-slate-400 hover:text-rose-500 flex items-center gap-1 transition-colors cursor-pointer"
+                                      title={t('common.clear')}
+                                    >
+                                      <i className="pi pi-times text-[9px]" />
+                                      <span>{t('common.clear')}</span>
+                                    </button>
+                                  )}
+                                </div>
+                                <Calendar
+                                  value={recurrenceEndDate}
+                                  onChange={(e) =>
+                                    setRecurrenceEndDate((e.value as Date) || null)
+                                  }
+                                  showIcon
+                                  showButtonBar
+                                  dateFormat="dd/mm/yy"
+                                  locale={locale}
+                                  placeholder="DD/MM/YYYY"
+                                  className="w-full text-xs"
+                                  appendTo={document.body}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
-                  )}
-                </div>
-
-                {/* Task Reminders Section */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 shadow-xs">
-                  <TaskReminderSection
-                    taskId={task.id}
-                    taskTitle={task.title}
-                    dueDate={dueDate ? dueDate.toISOString() : task.due_date}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Modal Sticky Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-950/90 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
-          {/* Left status badge */}
-          <div className="flex items-center gap-2 min-w-0">
-            {updateTaskMutation.isPending ? (
-              <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400">
-                <i className="pi pi-spin pi-spinner text-xs" />
-                <span className="truncate">{t('taskDrawer.savingChanges')}</span>
-              </span>
-            ) : isDirty ? (
-              <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-                <span className="truncate">{t('taskDrawer.unsavedChanges')}</span>
-              </span>
-            ) : (
-              <span className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 font-medium">
-                <i className="pi pi-check-circle text-xs text-emerald-500" />
-                <span className="truncate">
-                  {t('taskDrawer.saved')} • {t('taskDrawer.taskIdBadge', { id: task.id })}
-                </span>
-              </span>
-            )}
-          </div>
-
-          {/* Right Action Buttons */}
-          <div className="flex items-center gap-2 shrink-0">
-            {isDirty && (
-              <button
-                type="button"
-                onClick={handleResetMain}
-                disabled={updateTaskMutation.isPending}
-                data-pr-tooltip={t('taskDrawer.resetTaskTooltip')}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
-              >
-                {t('taskDrawer.resetChanges')}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 transition-colors cursor-pointer"
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSubmitMain()}
-              disabled={updateTaskMutation.isPending || !isDirty}
-              data-pr-tooltip={t('taskDrawer.saveTaskTooltip')}
-              className="min-w-[130px] justify-center px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {updateTaskMutation.isPending && (
-                <i className="pi pi-spin pi-spinner text-[10px]" />
+                  </div>
+                </form>
               )}
-              {updateTaskMutation.isPending
-                ? t('taskDrawer.savingChanges')
-                : t('taskDrawer.saveChanges')}
-            </button>
-          </div>
-        </div>
+            </div>
+
+            {/* Modal Sticky Footer */}
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-950/90 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
+              {!isEditing ? (
+                /* View Mode Footer: Clean & Minimal */
+                <>
+                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+                    <span className="font-mono">{t('taskDrawer.taskIdBadge', { id: task.id })}</span>
+                    <span>•</span>
+                    <span className="truncate">
+                      {t('taskDrawer.updatedAt')}: {formatTimestamp(task.updated_at)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleClose}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 transition-colors cursor-pointer"
+                    >
+                      {t('taskDrawer.closeBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleEnterEdit}
+                      className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <i className="pi pi-pencil text-[10px]" />
+                      {t('taskDrawer.editTask')}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                /* Edit Mode Footer: Dirty tracking + Reset / Cancel / Save */
+                <>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {updateTaskMutation.isPending ? (
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                        <i className="pi pi-spin pi-spinner text-xs" />
+                        <span className="truncate">{t('taskDrawer.savingChanges')}</span>
+                      </span>
+                    ) : isDirty ? (
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                        <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                        <span className="truncate">{t('taskDrawer.unsavedChanges')}</span>
+                      </span>
+                    ) : (
+                      <span className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 font-medium">
+                        <i className="pi pi-check-circle text-xs text-emerald-500" />
+                        <span className="truncate">
+                          {t('taskDrawer.saved')} • {t('taskDrawer.taskIdBadge', { id: task.id })}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isDirty && (
+                      <button
+                        type="button"
+                        onClick={handleResetMain}
+                        disabled={updateTaskMutation.isPending}
+                        data-pr-tooltip={t('taskDrawer.resetTaskTooltip')}
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                      >
+                        {t('taskDrawer.resetChanges')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCancelEdit}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 transition-colors cursor-pointer"
+                    >
+                      {t('common.cancel')}
+                    </button>
+                    <button
+                      type="submit"
+                      form="task-detail-edit-form"
+                      disabled={updateTaskMutation.isPending || !isDirty || !title.trim()}
+                      data-pr-tooltip={t('taskDrawer.saveTaskTooltip')}
+                      className="min-w-[130px] justify-center px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {updateTaskMutation.isPending && (
+                        <i className="pi pi-spin pi-spinner text-[10px]" />
+                      )}
+                      {updateTaskMutation.isPending
+                        ? t('taskDrawer.savingChanges')
+                        : t('taskDrawer.saveChanges')}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </>
         )}
       </div>

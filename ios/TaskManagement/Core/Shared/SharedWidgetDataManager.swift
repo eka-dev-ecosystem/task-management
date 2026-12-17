@@ -308,9 +308,23 @@ public final class SharedWidgetDataManager: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        // 1. Immediately mutate cached bundle so widget/UI displays state instantly
+        // 1. Guard & Immediately mutate cached bundle so widget/UI displays state instantly
         if let data = defaults.data(forKey: widgetBundleKey),
            let bundle = try? JSONDecoder().decode(WidgetBundleResponse.self, from: data) {
+
+            if isCancelled {
+                let targetSubtask = (bundle.focusTasks + bundle.upcomingDeadlines)
+                    .first(where: { $0.id == taskId })?
+                    .subtasks?
+                    .first(where: { $0.id == subtaskId })
+                if let st = targetSubtask, !st.isSkippable {
+                    AppLogger.warn("Blocked attempt to skip mandatory subtask \(subtaskId) from widget", category: .task)
+                    #if canImport(WidgetKit)
+                    WidgetCenter.shared.reloadAllTimelines()
+                    #endif
+                    return
+                }
+            }
 
             var updatedFocus: [TaskItem] = []
             for var task in bundle.focusTasks {
@@ -920,6 +934,13 @@ public final class SharedWidgetDataManager: @unchecked Sendable {
                     synced.append(item)
                 } catch {
                     AppLogger.warn("Failed to sync subtask \(item.subtaskId) toggle: \(error.localizedDescription)", category: .task)
+                    if let apiErr = error as? APIError,
+                       case .serverError(_, _, let statusCode) = apiErr,
+                       let code = statusCode,
+                       (code == 400 || code == 404 || code == 422) {
+                        AppLogger.warn("Discarding permanently rejected subtask \(item.subtaskId) toggle (HTTP \(code))", category: .task)
+                        synced.append(item)
+                    }
                 }
             }
             if !synced.isEmpty {

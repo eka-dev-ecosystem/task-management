@@ -24,5 +24,7 @@ export const nav = {
   profileSettings: 'Pengaturan Profil',
   projects: 'Modul Project',
   reminders: 'Pengingat',
-  calendar: 'Kalender'
+  calendar: 'Kalender',
+  syncingData: 'Menyinkronkan data terbaru...',
+  refreshDataTooltip: 'Segarkan data ruang kerja'
 }

@@ -1,5 +1,8 @@
-import React, { useState } from 'react'
+import { Dropdown } from 'primereact/dropdown'
+import { InputTextarea } from 'primereact/inputtextarea'
+import React, { useId, useMemo, useState } from 'react'
 
+import { getPriorityOptions, priorityOptionTemplate } from '@/features/tasks/TaskFormOptionTemplates'
 import { useTranslation } from '@/i18n'
 import type { ConvertToTaskPayload, Note, TaskPriority } from '@/types'
 
@@ -19,9 +22,14 @@ export const ConvertToTaskModal: React.FC<ConvertToTaskModalProps> = ({
   onConvert
 }) => {
   const { t } = useTranslation()
+  const priorityId = useId()
+  const subtasksId = useId()
+
   const [priority, setPriority] = useState<TaskPriority>('medium')
   const [subtasksInput, setSubtasksInput] = useState('')
   const [localSubmitting, setLocalSubmitting] = useState(false)
+
+  const priorityOptions = useMemo(() => getPriorityOptions(t), [t])
 
   if (!isOpen || !note) return null
 
@@ -56,6 +64,7 @@ export const ConvertToTaskModal: React.FC<ConvertToTaskModalProps> = ({
             {t('convertModal.title')}
           </h2>
           <button
+            type="button"
             onClick={onClose}
             title={t('common.close')}
             className="p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
@@ -77,52 +86,38 @@ export const ConvertToTaskModal: React.FC<ConvertToTaskModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor={priorityId}
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+            >
               {t('convertModal.priorityLabel')}{' '}
               <span className="text-rose-500 font-bold ml-0.5">*</span>
             </label>
-            <select
+            <Dropdown
+              inputId={priorityId}
               value={priority}
-              onChange={(e) => setPriority(e.target.value as TaskPriority)}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none transition-colors"
-            >
-              <option
-                value="low"
-                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-              >
-                {t('tasks.priority.low')}
-              </option>
-              <option
-                value="medium"
-                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-              >
-                {t('tasks.priority.medium')}
-              </option>
-              <option
-                value="high"
-                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-              >
-                {t('tasks.priority.high')}
-              </option>
-              <option
-                value="urgent"
-                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-              >
-                {t('tasks.priority.urgent')}
-              </option>
-            </select>
+              options={priorityOptions}
+              onChange={(e) => setPriority(e.value as TaskPriority)}
+              itemTemplate={priorityOptionTemplate}
+              valueTemplate={(opt) => priorityOptionTemplate(opt)}
+              appendTo={document.body}
+            />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label
+              htmlFor={subtasksId}
+              className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+            >
               {t('tasks.checklist')}
             </label>
-            <textarea
+            <InputTextarea
+              id={subtasksId}
               rows={4}
+              autoResize
               value={subtasksInput}
               onChange={(e) => setSubtasksInput(e.target.value)}
               placeholder={t('convertModal.checklistPlaceholder')}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none resize-none transition-colors"
             />
           </div>
 

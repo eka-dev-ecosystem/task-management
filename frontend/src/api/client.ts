@@ -32,7 +32,7 @@ export const parseJwt = (token: string): { exp?: number; [key: string]: unknown 
     const jsonPayload = decodeURIComponent(
       decoded
         .split('')
-        .map((c: string) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .map((c: string) => `%${  (`00${  c.charCodeAt(0).toString(16)}`).slice(-2)}`)
         .join('')
     )
     return JSON.parse(jsonPayload)

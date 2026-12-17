@@ -55,8 +55,9 @@ type Repository interface {
 	FindTodayInstance(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, todayDate time.Time) (*TaskResponse, error)
 	CreateInstanceFromRecurring(ctx context.Context, tx *sqlx.Tx, master *RecurringTaskResponse, dueDate time.Time) (*TaskResponse, error)
 	UpdateRecurringLastGenerated(ctx context.Context, tx *sqlx.Tx, id int64, t time.Time) error
-	CreateRecurringSubtask(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, title, description string, orderIndex int) error
-	UpdateRecurringSubtaskByTitle(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, oldTitle, newTitle, description string) error
+	CreateRecurringSubtask(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, title, description string, isSkippable bool, orderIndex int) error
+	UpdateRecurringSubtaskByTitle(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, oldTitle, newTitle, description string, isSkippable bool) error
+	SyncSubtaskSkippableByTitle(ctx context.Context, tx *sqlx.Tx, taskID int64, title string, isSkippable bool) error
 	DeleteRecurringSubtaskByTitle(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, title string) error
 	SyncRecurringFromTask(ctx context.Context, tx *sqlx.Tx, userID string, task *TaskResponse) error
 	ConvertTaskToRecurring(ctx context.Context, tx *sqlx.Tx, userID string, taskID int64, pattern string, interval int, endDate *time.Time) (*RecurringTaskResponse, error)
@@ -1887,7 +1888,7 @@ func (r *repository) UpdateRecurringLastGenerated(ctx context.Context, tx *sqlx.
 	return err
 }
 
-func (r *repository) CreateRecurringSubtask(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, title, description string, orderIndex int) error {
+func (r *repository) CreateRecurringSubtask(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, title, description string, isSkippable bool, orderIndex int) error {
 	if tx == nil {
 		return errors.New("transaction is required")
 	}
@@ -1895,14 +1896,14 @@ func (r *repository) CreateRecurringSubtask(ctx context.Context, tx *sqlx.Tx, re
 		return nil
 	}
 	query := `
-		INSERT INTO recurring_subtasks (recurring_task_id, title, description, order_index, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, NOW(), NOW())
+		INSERT INTO recurring_subtasks (recurring_task_id, title, description, is_skippable, order_index, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 	`
-	_, err := tx.ExecContext(ctx, query, recurringTaskID, title, description, orderIndex)
+	_, err := tx.ExecContext(ctx, query, recurringTaskID, title, description, isSkippable, orderIndex)
 	return err
 }
 
-func (r *repository) UpdateRecurringSubtaskByTitle(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, oldTitle, newTitle, description string) error {
+func (r *repository) UpdateRecurringSubtaskByTitle(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, oldTitle, newTitle, description string, isSkippable bool) error {
 	if tx == nil {
 		return errors.New("transaction is required")
 	}
@@ -1919,10 +1920,26 @@ func (r *repository) UpdateRecurringSubtaskByTitle(ctx context.Context, tx *sqlx
 	}
 	query := `
 		UPDATE recurring_subtasks
-		SET title = $1, description = $2, updated_at = NOW()
-		WHERE recurring_task_id = $3 AND title = $4
+		SET title = $1, description = $2, is_skippable = $3, updated_at = NOW()
+		WHERE recurring_task_id = $4 AND title = $5
 	`
-	_, err := tx.ExecContext(ctx, query, finalTitle, description, recurringTaskID, targetTitle)
+	_, err := tx.ExecContext(ctx, query, finalTitle, description, isSkippable, recurringTaskID, targetTitle)
+	return err
+}
+
+func (r *repository) SyncSubtaskSkippableByTitle(ctx context.Context, tx *sqlx.Tx, taskID int64, title string, isSkippable bool) error {
+	if tx == nil {
+		return errors.New("transaction is required")
+	}
+	if strings.TrimSpace(title) == "" {
+		return nil
+	}
+	query := `
+		UPDATE subtasks
+		SET is_skippable = $1, updated_at = NOW()
+		WHERE task_id = $2 AND title = $3 AND (is_cancelled = FALSE OR $1 = TRUE)
+	`
+	_, err := tx.ExecContext(ctx, query, isSkippable, taskID, title)
 	return err
 }
 

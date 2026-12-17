@@ -1,5 +1,7 @@
 import { Calendar } from 'primereact/calendar'
-import React, { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { InputText } from 'primereact/inputtext'
+import { InputTextarea } from 'primereact/inputtextarea'
+import React, { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { getLocalizedErrorMessage } from '@/api'
 import { Skeleton } from '@/components'
@@ -25,6 +27,11 @@ export const ReminderModal: React.FC<ReminderModalProps> = ({
   initialTaskTitle = null
 }) => {
   const { t, locale } = useTranslation()
+
+  const titleId = useId()
+  const descId = useId()
+  const taskSearchId = useId()
+  const remindAtId = useId()
 
   const createMutation = useCreateReminder()
   const updateMutation = useUpdateReminder()
@@ -227,17 +234,19 @@ export const ReminderModal: React.FC<ReminderModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor={titleId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
               {t('reminders.fieldTitle')} <span className="text-rose-500">*</span>
             </label>
-            <input
-              type="text"
+            <InputText
+              id={titleId}
               required
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={t('reminders.titlePlaceholder')}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none transition-colors"
             />
           </div>
 
@@ -306,9 +315,10 @@ export const ReminderModal: React.FC<ReminderModalProps> = ({
             ) : (
               <div className="relative" ref={taskSelectorRef}>
                 <div className="relative">
-                  <i className="pi pi-search absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400" />
-                  <input
-                    type="text"
+                  <i className="pi pi-search absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none z-10" />
+                  <InputText
+                    id={taskSearchId}
+                    type="search"
                     value={taskSearchQuery}
                     onChange={(e) => {
                       setTaskSearchQuery(e.target.value)
@@ -316,13 +326,13 @@ export const ReminderModal: React.FC<ReminderModalProps> = ({
                     }}
                     onFocus={() => setIsTaskSelectorOpen(true)}
                     placeholder={t('reminders.searchTaskPlaceholder')}
-                    className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-indigo-500 transition-colors"
+                    className="pl-8! pr-8!"
                   />
                   {taskSearchQuery && (
                     <button
                       type="button"
                       onClick={() => setTaskSearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer z-10"
                     >
                       <i className="pi pi-times-circle text-xs" />
                     </button>
@@ -504,6 +514,7 @@ export const ReminderModal: React.FC<ReminderModalProps> = ({
             </div>
 
             <Calendar
+              inputId={remindAtId}
               value={remindAtDate}
               onChange={(e) => setRemindAtDate(e.value as Date)}
               showTime
@@ -513,24 +524,28 @@ export const ReminderModal: React.FC<ReminderModalProps> = ({
               locale={locale}
               placeholder={t('reminders.dateTimePlaceholder')}
               className="w-full text-xs"
-              inputClassName="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
               touchUI={false}
               showButtonBar
+              appendTo={document.body}
               required
             />
           </div>
 
           {/* Description */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor={descId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
               {t('reminders.fieldDescription')}
             </label>
-            <textarea
+            <InputTextarea
+              id={descId}
               rows={2}
+              autoResize
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t('reminders.descriptionPlaceholder')}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none resize-none transition-colors"
             />
           </div>
 

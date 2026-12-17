@@ -24,5 +24,7 @@ export const nav = {
   profileSettings: 'Profile Settings',
   projects: 'Projects',
   reminders: 'Reminders',
-  calendar: 'Calendar'
+  calendar: 'Calendar',
+  syncingData: 'Syncing latest data...',
+  refreshDataTooltip: 'Refresh workspace data'
 }

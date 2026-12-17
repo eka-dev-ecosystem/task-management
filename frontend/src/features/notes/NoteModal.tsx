@@ -1,4 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import { Checkbox } from 'primereact/checkbox'
+import { Chips } from 'primereact/chips'
+import { InputText } from 'primereact/inputtext'
+import React, { useEffect, useId, useState } from 'react'
 
 import { getLocalizedErrorMessage } from '@/api'
 import { FlexMarkdownEditor } from '@/components'
@@ -31,9 +34,14 @@ export const NoteModal: React.FC<NoteModalProps> = ({
   onSave
 }) => {
   const { t } = useTranslation()
+  const titleId = useId()
+  const titleErrorId = useId()
+  const tagsId = useId()
+  const pinId = useId()
+
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
-  const [tagsInput, setTagsInput] = useState('')
+  const [tags, setTags] = useState<string[]>([])
   const [color, setColor] = useState('default')
   const [isPinned, setIsPinned] = useState(false)
   const [noteType, setNoteType] = useState<'actionable' | 'knowledge'>('actionable')
@@ -49,7 +57,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
     if (initialNote) {
       setTitle(initialNote.title)
       setContent(initialNote.content || '')
-      setTagsInput((initialNote.tags || []).join(', '))
+      setTags(initialNote.tags || [])
       setColor(initialNote.color || 'default')
       setIsPinned(initialNote.is_pinned || false)
       setNoteType(initialNote.type || 'actionable')
@@ -57,7 +65,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
     } else {
       setTitle('')
       setContent('')
-      setTagsInput('')
+      setTags([])
       setColor('default')
       setIsPinned(false)
       setNoteType('actionable')
@@ -73,17 +81,16 @@ export const NoteModal: React.FC<NoteModalProps> = ({
     setErrorMsg(null)
     if (!title.trim()) return
 
-    const tags = tagsInput
-      .split(',')
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean)
+    const normalizedTags = tags
+      .map((tag) => tag.trim().toLowerCase())
+      .filter((tag, idx, arr) => Boolean(tag) && arr.indexOf(tag) === idx)
 
     setLocalSubmitting(true)
     try {
       await onSave({
         title: title.trim(),
         content: content.trim(),
-        tags,
+        tags: normalizedTags,
         color,
         is_pinned: isPinned,
         type: noteType
@@ -106,9 +113,10 @@ export const NoteModal: React.FC<NoteModalProps> = ({
             {initialNote ? t('noteModal.editTitle') : t('noteModal.createTitle')}
           </h2>
           <button
+            type="button"
             onClick={onClose}
             title={t('common.close')}
-            className="p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <i className="pi pi-times text-sm" />
           </button>
@@ -121,7 +129,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
             <button
               type="button"
               onClick={() => setErrorMsg(null)}
-              className="text-rose-500/70 hover:text-rose-500"
+              className="text-rose-500/70 hover:text-rose-500 cursor-pointer"
             >
               <i className="pi pi-times text-xs" />
             </button>
@@ -138,7 +146,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
               <button
                 type="button"
                 onClick={() => setNoteType('actionable')}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   noteType === 'actionable'
                     ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-950 dark:text-indigo-200 ring-1 ring-indigo-500'
                     : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:border-slate-300'
@@ -155,7 +163,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
               <button
                 type="button"
                 onClick={() => setNoteType('knowledge')}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   noteType === 'knowledge'
                     ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200 ring-1 ring-amber-500'
                     : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:border-slate-300'
@@ -172,28 +180,34 @@ export const NoteModal: React.FC<NoteModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor={titleId}
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+            >
               {t('noteModal.titleLabel')} <span className="text-rose-500 font-bold ml-0.5">*</span>
             </label>
-            <input
-              type="text"
+            <InputText
+              id={titleId}
               required
               autoFocus
               value={title}
+              invalid={isTitleInvalid}
+              aria-invalid={isTitleInvalid}
+              aria-describedby={isTitleInvalid ? titleErrorId : undefined}
               onBlur={() => setTouched(true)}
               onChange={(e) => {
                 setTitle(e.target.value)
                 if (touched) setTouched(true)
               }}
               placeholder={t('noteModal.titlePlaceholder')}
-              className={`w-full rounded-lg border px-3 py-2 text-sm text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none transition-colors ${
-                isTitleInvalid
-                  ? 'border-rose-500 focus:border-rose-500 ring-1 ring-rose-500/30'
-                  : 'border-slate-200 dark:border-slate-800 focus:border-indigo-500'
-              }`}
+              className="text-sm!"
             />
             {isTitleInvalid && (
-              <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium">
+              <p
+                id={titleErrorId}
+                role="status"
+                className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium"
+              >
                 <i className="pi pi-exclamation-circle text-[10px]" />{' '}
                 {t('noteModal.titleRequired')}
               </p>
@@ -214,15 +228,23 @@ export const NoteModal: React.FC<NoteModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label
+              htmlFor={tagsId}
+              className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+            >
               {t('noteModal.tagsLabel')}
             </label>
-            <input
-              type="text"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
+            <Chips
+              inputId={tagsId}
+              value={tags}
+              onChange={(e) =>
+                setTags((e.value || []).map((v) => v.trim().toLowerCase()).filter(Boolean))
+              }
+              separator=","
+              addOnBlur
+              allowDuplicate={false}
               placeholder={t('noteModal.tagsPlaceholder')}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none transition-colors"
+              className="w-full"
             />
           </div>
 
@@ -237,7 +259,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
                     key={c.id}
                     type="button"
                     onClick={() => setColor(c.id)}
-                    className={`h-5 w-5 rounded-full ${c.bg} transition-transform ${
+                    className={`h-5 w-5 rounded-full ${c.bg} transition-transform cursor-pointer ${
                       color === c.id
                         ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-900 scale-110'
                         : 'opacity-70 hover:opacity-100'
@@ -248,12 +270,11 @@ export const NoteModal: React.FC<NoteModalProps> = ({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 cursor-pointer mt-4">
-              <input
-                type="checkbox"
+            <label htmlFor={pinId} className="flex items-center gap-2 cursor-pointer mt-4 select-none">
+              <Checkbox
+                inputId={pinId}
                 checked={isPinned}
-                onChange={(e) => setIsPinned(e.target.checked)}
-                className="rounded border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-indigo-500 focus:ring-0"
+                onChange={(e) => setIsPinned(Boolean(e.checked))}
               />
               <span className="text-xs text-slate-700 dark:text-slate-300">
                 {t('noteModal.pinLabel')}
@@ -265,14 +286,14 @@ export const NoteModal: React.FC<NoteModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={isSubmitting || !title.trim()}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg disabled:opacity-50 flex items-center gap-1.5 shadow-xs transition-colors"
+              className="px-4 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg disabled:opacity-50 flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
               {isSubmitting && <i className="pi pi-spin pi-spinner text-xs" />}
               {t('noteModal.save')}

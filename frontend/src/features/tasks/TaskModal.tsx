@@ -1,8 +1,24 @@
 import { Calendar } from 'primereact/calendar'
-import React, { useEffect, useState } from 'react'
+import { Checkbox } from 'primereact/checkbox'
+import { Chips } from 'primereact/chips'
+import { Dropdown } from 'primereact/dropdown'
+import { InputNumber } from 'primereact/inputnumber'
+import { InputSwitch } from 'primereact/inputswitch'
+import { InputText } from 'primereact/inputtext'
+import { InputTextarea } from 'primereact/inputtextarea'
+import { SelectButton } from 'primereact/selectbutton'
+import React, { useEffect, useId, useMemo, useState } from 'react'
 
 import { getLocalizedErrorMessage } from '@/api'
 import { ProjectModal } from '@/features/projects'
+import {
+  getPriorityOptions,
+  getProjectOptions,
+  getStatusOptions,
+  priorityOptionTemplate,
+  projectOptionTemplate,
+  statusOptionTemplate
+} from '@/features/tasks/TaskFormOptionTemplates'
 import { useCreateTask, useProjects } from '@/hooks'
 import { useTranslation } from '@/i18n'
 import { useUIStore } from '@/stores'
@@ -20,6 +36,19 @@ export const TaskModal: React.FC = () => {
   const { data: projects = [] } = useProjects()
   const { t, locale } = useTranslation()
 
+  const titleId = useId()
+  const titleErrorId = useId()
+  const descId = useId()
+  const statusId = useId()
+  const priorityId = useId()
+  const projectIdInput = useId()
+  const dueDateId = useId()
+  const intervalId = useId()
+  const tagsId = useId()
+  const newSubtaskId = useId()
+  const skippableId = useId()
+  const focusId = useId()
+
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<TaskStatus>('todo')
@@ -28,7 +57,7 @@ export const TaskModal: React.FC = () => {
   const [projectId, setProjectId] = useState<number | null>(null)
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
   const [isFocus, setIsFocus] = useState(false)
-  const [tagsInput, setTagsInput] = useState('')
+  const [tags, setTags] = useState<string[]>([])
   const [subtasks, setSubtasks] = useState<LocalSubtask[]>([])
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
   const [newSubtaskSkippable, setNewSubtaskSkippable] = useState(true)
@@ -45,6 +74,21 @@ export const TaskModal: React.FC = () => {
     }
   }, [isCreateTaskModalOpen, createTaskInitialProjectId])
 
+  const statusOptions = useMemo(() => getStatusOptions(t, false), [t])
+  const priorityOptions = useMemo(() => getPriorityOptions(t), [t])
+  const projectOptions = useMemo(
+    () => getProjectOptions(projects, t('taskModal.noProjectOption')),
+    [projects, t]
+  )
+  const patternOptions = useMemo(
+    () =>
+      (['daily', 'weekdays', 'weekly', 'monthly'] as const).map((pat) => ({
+        value: pat,
+        label: t(`taskModal.patterns.${pat}`)
+      })),
+    [t]
+  )
+
   if (!isCreateTaskModalOpen) return null
 
   const isTitleInvalid = touched && !title.trim()
@@ -57,7 +101,7 @@ export const TaskModal: React.FC = () => {
     setDueDate(null)
     setProjectId(null)
     setIsFocus(false)
-    setTagsInput('')
+    setTags([])
     setSubtasks([])
     setNewSubtaskTitle('')
     setNewSubtaskSkippable(true)
@@ -102,10 +146,9 @@ export const TaskModal: React.FC = () => {
     setErrorMsg(null)
     if (!title.trim()) return
 
-    const tags = tagsInput
-      .split(',')
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean)
+    const normalizedTags = tags
+      .map((tag) => tag.trim().toLowerCase())
+      .filter((tag, idx, arr) => Boolean(tag) && arr.indexOf(tag) === idx)
 
     const finalSubtasks = subtasks.map((item) => ({
       title: item.title,
@@ -127,7 +170,7 @@ export const TaskModal: React.FC = () => {
         project_id: projectId,
         due_date: !isRecurring && dueDate ? dueDate.toISOString() : undefined,
         is_focus: isFocus,
-        tags,
+        tags: normalizedTags,
         subtasks: finalSubtasks,
         is_recurring: isRecurring,
         recurrence_pattern: isRecurring ? recurrencePattern : undefined,
@@ -143,8 +186,8 @@ export const TaskModal: React.FC = () => {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 dark:bg-slate-950/75 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl text-slate-900 dark:text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 dark:bg-slate-950/75 backdrop-blur-sm animate-fade-in overflow-y-auto">
+      <div className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <i className="pi pi-plus-circle text-indigo-500 dark:text-indigo-400" />
@@ -178,28 +221,33 @@ export const TaskModal: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Title */}
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor={titleId}
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+            >
               {t('taskModal.titleLabel')} <span className="text-rose-500 font-bold ml-0.5">*</span>
             </label>
-            <input
-              type="text"
+            <InputText
+              id={titleId}
               required
               autoFocus
               value={title}
+              invalid={isTitleInvalid}
+              aria-invalid={isTitleInvalid}
+              aria-describedby={isTitleInvalid ? titleErrorId : undefined}
               onBlur={() => setTouched(true)}
               onChange={(e) => {
                 setTitle(e.target.value)
                 if (touched) setTouched(true)
               }}
               placeholder={t('taskModal.titlePlaceholder')}
-              className={`w-full rounded-lg border px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none transition-colors ${
-                isTitleInvalid
-                  ? 'border-rose-500 focus:border-rose-500 ring-1 ring-rose-500/30'
-                  : 'border-slate-200 dark:border-slate-800 focus:border-indigo-500'
-              }`}
             />
             {isTitleInvalid && (
-              <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium">
+              <p
+                id={titleErrorId}
+                role="status"
+                className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium"
+              >
                 <i className="pi pi-exclamation-circle text-[10px]" />{' '}
                 {t('taskModal.titleRequired')}
               </p>
@@ -208,92 +256,60 @@ export const TaskModal: React.FC = () => {
 
           {/* Description */}
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label
+              htmlFor={descId}
+              className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+            >
               {t('taskModal.descriptionLabel')}
             </label>
-            <textarea
+            <InputTextarea
+              id={descId}
               rows={3}
+              autoResize
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t('taskModal.descriptionPlaceholder')}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none resize-none transition-colors"
             />
           </div>
 
           {/* Status & Priority */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label
+                htmlFor={statusId}
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
                 {t('taskModal.statusLabel')}{' '}
                 <span className="text-rose-500 font-bold ml-0.5">*</span>
               </label>
-              <select
+              <Dropdown
+                inputId={statusId}
                 value={status}
-                onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-              >
-                <option
-                  value="backlog"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.status.backlog')}
-                </option>
-                <option
-                  value="todo"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.status.todo')}
-                </option>
-                <option
-                  value="in_progress"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.status.in_progress')}
-                </option>
-                <option
-                  value="review"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.status.review')}
-                </option>
-              </select>
+                options={statusOptions}
+                onChange={(e) => setStatus(e.value as TaskStatus)}
+                itemTemplate={statusOptionTemplate}
+                valueTemplate={(opt) => statusOptionTemplate(opt)}
+                appendTo={document.body}
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label
+                htmlFor={priorityId}
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
                 {t('taskModal.priorityLabel')}{' '}
                 <span className="text-rose-500 font-bold ml-0.5">*</span>
               </label>
-              <select
+              <Dropdown
+                inputId={priorityId}
                 value={priority}
-                onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-              >
-                <option
-                  value="low"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.priority.low')}
-                </option>
-                <option
-                  value="medium"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.priority.medium')}
-                </option>
-                <option
-                  value="high"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.priority.high')}
-                </option>
-                <option
-                  value="urgent"
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('tasks.priority.urgent')}
-                </option>
-              </select>
+                options={priorityOptions}
+                onChange={(e) => setPriority(e.value as TaskPriority)}
+                itemTemplate={priorityOptionTemplate}
+                valueTemplate={(opt) => priorityOptionTemplate(opt)}
+                appendTo={document.body}
+              />
             </div>
           </div>
 
@@ -302,7 +318,10 @@ export const TaskModal: React.FC = () => {
             {!isRecurring && (
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  <label
+                    htmlFor={dueDateId}
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
                     {t('taskModal.dueDateLabel')}
                   </label>
                   {dueDate && (
@@ -318,6 +337,7 @@ export const TaskModal: React.FC = () => {
                   )}
                 </div>
                 <Calendar
+                  inputId={dueDateId}
                   value={dueDate}
                   onChange={(e) => setDueDate((e.value as Date) || null)}
                   showTime
@@ -326,17 +346,20 @@ export const TaskModal: React.FC = () => {
                   locale={locale}
                   placeholder={t('taskModal.dueDateLabel')}
                   className="w-full text-xs"
-                  inputClassName="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
                   showIcon
                   touchUI={false}
                   showButtonBar
+                  appendTo={document.body}
                 />
               </div>
             )}
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                <label
+                  htmlFor={projectIdInput}
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
                   {t('taskModal.projectLabel')}
                 </label>
                 <button
@@ -349,27 +372,18 @@ export const TaskModal: React.FC = () => {
                   {t('taskModal.createNewProject')}
                 </button>
               </div>
-              <select
-                value={projectId === null ? '' : String(projectId)}
-                onChange={(e) => setProjectId(e.target.value ? parseInt(e.target.value, 10) : null)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-              >
-                <option
-                  value=""
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  {t('taskModal.noProjectOption')}
-                </option>
-                {projects.map((p) => (
-                  <option
-                    key={p.id}
-                    value={String(p.id)}
-                    className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                  >
-                    📁 {p.name}
-                  </option>
-                ))}
-              </select>
+              <Dropdown
+                inputId={projectIdInput}
+                value={projectId}
+                options={projectOptions}
+                onChange={(e) => setProjectId((e.value as number | null) ?? null)}
+                filter={projects.length > 5}
+                showClear={projectId !== null}
+                placeholder={t('taskModal.noProjectOption')}
+                itemTemplate={(opt) => projectOptionTemplate(opt, t('taskModal.noProjectOption'))}
+                valueTemplate={(opt) => projectOptionTemplate(opt, t('taskModal.noProjectOption'))}
+                appendTo={document.body}
+              />
             </div>
           </div>
 
@@ -396,21 +410,11 @@ export const TaskModal: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isRecurring}
-                onClick={() => setIsRecurring(!isRecurring)}
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  isRecurring ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                    isRecurring ? 'translate-x-4' : 'translate-x-0'
-                  }`}
-                />
-              </button>
+              <InputSwitch
+                checked={isRecurring}
+                onChange={(e) => setIsRecurring(Boolean(e.value))}
+                aria-label={t('taskModal.repeatTaskLabel')}
+              />
             </div>
 
             {isRecurring && (
@@ -420,39 +424,37 @@ export const TaskModal: React.FC = () => {
                   <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
                     {t('taskModal.repeatPatternLabel')}
                   </label>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(['daily', 'weekdays', 'weekly', 'monthly'] as const).map((pat) => (
-                      <button
-                        key={pat}
-                        type="button"
-                        onClick={() => setRecurrencePattern(pat)}
-                        className={`px-2 py-1.5 rounded-lg text-xs font-medium transition-all text-center cursor-pointer ${
-                          recurrencePattern === pat
-                            ? 'bg-indigo-600 text-white shadow-xs'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        {t(`taskModal.patterns.${pat}`)}
-                      </button>
-                    ))}
-                  </div>
+                  <SelectButton
+                    value={recurrencePattern}
+                    options={patternOptions}
+                    allowEmpty={false}
+                    onChange={(e) => {
+                      if (e.value) setRecurrencePattern(e.value as RecurrencePattern)
+                    }}
+                  />
                 </div>
 
                 {/* Interval & End Date */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    <label
+                      htmlFor={intervalId}
+                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                    >
                       {t('taskModal.repeatIntervalLabel')}
                     </label>
-                    <input
-                      type="number"
+                    <InputNumber
+                      inputId={intervalId}
+                      value={recurrenceInterval}
+                      onValueChange={(e) =>
+                        setRecurrenceInterval(Math.max(1, Number(e.value) || 1))
+                      }
                       min={1}
                       max={365}
-                      value={recurrenceInterval}
-                      onChange={(e) =>
-                        setRecurrenceInterval(Math.max(1, parseInt(e.target.value, 10) || 1))
-                      }
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
+                      showButtons
+                      buttonLayout="horizontal"
+                      decrementButtonIcon="pi pi-minus text-[10px]"
+                      incrementButtonIcon="pi pi-plus text-[10px]"
                     />
                   </div>
 
@@ -482,7 +484,7 @@ export const TaskModal: React.FC = () => {
                       locale={locale}
                       placeholder="DD/MM/YYYY"
                       className="w-full text-xs"
-                      inputClassName="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
+                      appendTo={document.body}
                     />
                   </div>
                 </div>
@@ -493,7 +495,10 @@ export const TaskModal: React.FC = () => {
           {/* Checklist Subtasks */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label
+                htmlFor={newSubtaskId}
+                className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+              >
                 {t('tasks.checklist')}
                 {subtasks.length > 0 && (
                   <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60">
@@ -522,15 +527,23 @@ export const TaskModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleToggleSubtaskSkippable(st.id)}
-                        title={(st.is_skippable ?? true) ? t('recurring.form.subtaskSkippableTooltip') : t('recurring.form.subtaskMandatoryTooltip')}
+                        title={
+                          (st.is_skippable ?? true)
+                            ? t('recurring.form.subtaskSkippableTooltip')
+                            : t('recurring.form.subtaskMandatoryTooltip')
+                        }
                         className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer flex items-center gap-1 ${
                           (st.is_skippable ?? true)
                             ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-300'
                             : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800'
                         }`}
                       >
-                        <i className={`pi ${(st.is_skippable ?? true) ? 'pi-check' : 'pi-lock'} text-[8px]`} />
-                        {(st.is_skippable ?? true) ? t('recurring.form.skippableBadge') : t('recurring.form.mandatoryBadge')}
+                        <i
+                          className={`pi ${(st.is_skippable ?? true) ? 'pi-check' : 'pi-lock'} text-[8px]`}
+                        />
+                        {(st.is_skippable ?? true)
+                          ? t('recurring.form.skippableBadge')
+                          : t('recurring.form.mandatoryBadge')}
                       </button>
 
                       <button
@@ -550,37 +563,35 @@ export const TaskModal: React.FC = () => {
             {/* Add Subtask Input */}
             <div className="space-y-1.5">
               <div className="flex gap-2">
-                <input
-                  type="text"
+                <InputText
+                  id={newSubtaskId}
                   value={newSubtaskTitle}
                   onChange={(e) => setNewSubtaskTitle(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                       e.preventDefault()
                       handleAddSubtask()
                     }
                   }}
                   placeholder={t('taskDrawer.addSubtaskPlaceholder')}
-                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none transition-colors"
                 />
                 <button
                   type="button"
                   onClick={handleAddSubtask}
                   disabled={!newSubtaskTitle.trim()}
                   data-pr-tooltip={t('taskDrawer.addSubtaskTooltip')}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 disabled:opacity-50 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 disabled:opacity-50 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                 >
                   <i className="pi pi-plus text-[10px]" />
                   {t('taskDrawer.add')}
                 </button>
               </div>
               <div className="flex items-center justify-between px-0.5">
-                <label className="flex items-center gap-1.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                <label htmlFor={skippableId} className="flex items-center gap-2 cursor-pointer select-none">
+                  <Checkbox
+                    inputId={skippableId}
                     checked={newSubtaskSkippable}
-                    onChange={(e) => setNewSubtaskSkippable(e.target.checked)}
-                    className="rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer"
+                    onChange={(e) => setNewSubtaskSkippable(Boolean(e.checked))}
                   />
                   <span className="text-[11px] text-slate-600 dark:text-slate-400">
                     {t('recurring.form.subtaskSkippableLabel')}
@@ -596,21 +607,31 @@ export const TaskModal: React.FC = () => {
           </div>
 
           {/* Tags & Today's Focus */}
-          <div className="flex items-center justify-between pt-1">
-            <input
-              type="text"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
-              placeholder={t('taskModal.tagsPlaceholder')}
-              className="w-60 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none transition-colors"
-            />
+          <div className="space-y-3 pt-1">
+            <div>
+              <label
+                htmlFor={tagsId}
+                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+              >
+                {t('taskModal.tagsLabel')}
+              </label>
+              <Chips
+                inputId={tagsId}
+                value={tags}
+                onChange={(e) => setTags((e.value || []).map((v) => v.trim().toLowerCase()).filter(Boolean))}
+                separator=","
+                addOnBlur
+                allowDuplicate={false}
+                placeholder={t('taskModal.tagsPlaceholder')}
+                className="w-full"
+              />
+            </div>
 
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
+            <label htmlFor={focusId} className="flex items-center gap-2 cursor-pointer select-none">
+              <Checkbox
+                inputId={focusId}
                 checked={isFocus}
-                onChange={(e) => setIsFocus(e.target.checked)}
-                className="rounded border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-indigo-500 focus:ring-0 cursor-pointer"
+                onChange={(e) => setIsFocus(Boolean(e.checked))}
               />
               <span className="text-xs text-amber-500 dark:text-amber-400 flex items-center gap-1 font-medium">
                 <i className="pi pi-star-fill text-[10px]" /> {t('dashboard.todaysFocus')}

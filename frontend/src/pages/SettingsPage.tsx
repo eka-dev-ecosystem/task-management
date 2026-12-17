@@ -1,4 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import { Dropdown } from 'primereact/dropdown'
+import { InputSwitch } from 'primereact/inputswitch'
+import { InputText } from 'primereact/inputtext'
+import React, { useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { authApi } from '@/api'
@@ -11,6 +14,12 @@ export const SettingsPage: React.FC = () => {
   const { user, updateUser, logout } = useAuthStore()
   const { t } = useTranslation()
   const toast = useAppToast()
+
+  const fullNameId = useId()
+  const emailId = useId()
+  const timezoneId = useId()
+  const thresholdId = useId()
+  const deleteConfirmId = useId()
 
   // Profile Form State
   const [name, setName] = useState(user?.name || '')
@@ -33,6 +42,33 @@ export const SettingsPage: React.FC = () => {
 
   const [isBindingGoogle, setIsBindingGoogle] = useState(false)
   const [isBindingApple, setIsBindingApple] = useState(false)
+
+  const timezoneOptions = useMemo(
+    () => [
+      { label: 'Asia/Jakarta (WIB, UTC+7)', value: 'Asia/Jakarta' },
+      { label: 'Asia/Makassar (WITA, UTC+8)', value: 'Asia/Makassar' },
+      { label: 'Asia/Jayapura (WIT, UTC+9)', value: 'Asia/Jayapura' },
+      { label: 'Asia/Singapore (SGT, UTC+8)', value: 'Asia/Singapore' },
+      { label: 'Asia/Tokyo (JST, UTC+9)', value: 'Asia/Tokyo' },
+      { label: 'UTC (UTC+0)', value: 'UTC' },
+      { label: 'Europe/London (BST/GMT)', value: 'Europe/London' },
+      { label: 'America/New_York (EDT/EST, UTC-4/5)', value: 'America/New_York' },
+      { label: 'America/Los_Angeles (PDT/PST, UTC-7/8)', value: 'America/Los_Angeles' }
+    ],
+    []
+  )
+
+  const thresholdOptions = useMemo(
+    () => [
+      { label: t('settings.notifications.threshold15m'), value: 15 },
+      { label: t('settings.notifications.threshold1h'), value: 60 },
+      { label: t('settings.notifications.threshold3h'), value: 180 },
+      { label: t('settings.notifications.threshold12h'), value: 720 },
+      { label: t('settings.notifications.threshold24h'), value: 1440 },
+      { label: t('settings.notifications.threshold48h'), value: 2880 }
+    ],
+    [t]
+  )
 
   useEffect(() => {
     if (user) {
@@ -287,27 +323,34 @@ export const SettingsPage: React.FC = () => {
             {/* Edit Name Form */}
             <form onSubmit={handleSaveProfile} className="mt-6 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label
+                  htmlFor={fullNameId}
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
                   {t('settings.profile.fullName')}
                 </label>
-                <input
-                  type="text"
+                <InputText
+                  id={fullNameId}
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 transition-colors"
+                  className="text-sm! py-2!"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label
+                  htmlFor={emailId}
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
                   {t('settings.profile.email')}
                 </label>
-                <input
+                <InputText
+                  id={emailId}
                   type="email"
                   disabled
                   value={user?.email || ''}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/40 px-3.5 py-2 text-sm text-slate-500 dark:text-slate-400 cursor-not-allowed"
+                  className="text-sm! py-2!"
                 />
               </div>
 
@@ -533,26 +576,20 @@ export const SettingsPage: React.FC = () => {
             <form onSubmit={handleSaveNotificationPreferences} className="space-y-4">
               {/* Display & Reminder Timezone */}
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label
+                  htmlFor={timezoneId}
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
                   {t('settings.notifications.timezoneLabel')}
                 </label>
-                <select
+                <Dropdown
+                  inputId={timezoneId}
                   value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 transition-colors"
-                >
-                  <option value="Asia/Jakarta">Asia/Jakarta (WIB, UTC+7)</option>
-                  <option value="Asia/Makassar">Asia/Makassar (WITA, UTC+8)</option>
-                  <option value="Asia/Jayapura">Asia/Jayapura (WIT, UTC+9)</option>
-                  <option value="Asia/Singapore">Asia/Singapore (SGT, UTC+8)</option>
-                  <option value="Asia/Tokyo">Asia/Tokyo (JST, UTC+9)</option>
-                  <option value="UTC">UTC (UTC+0)</option>
-                  <option value="Europe/London">Europe/London (BST/GMT)</option>
-                  <option value="America/New_York">America/New_York (EDT/EST, UTC-4/5)</option>
-                  <option value="America/Los_Angeles">
-                    America/Los_Angeles (PDT/PST, UTC-7/8)
-                  </option>
-                </select>
+                  options={timezoneOptions}
+                  onChange={(e) => setTimezone(e.value as string)}
+                  filter
+                  appendTo={document.body}
+                />
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                   {t('settings.notifications.timezoneHint')}
                 </p>
@@ -560,38 +597,29 @@ export const SettingsPage: React.FC = () => {
 
               {/* Due Date Alert Threshold */}
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label
+                  htmlFor={thresholdId}
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
                   {t('settings.notifications.thresholdLabel')}
                 </label>
-                <select
+                <Dropdown
+                  inputId={thresholdId}
                   value={threshold}
-                  onChange={(e) => setThreshold(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 transition-colors"
-                >
-                  <option value={15}>{t('settings.notifications.threshold15m')}</option>
-                  <option value={60}>{t('settings.notifications.threshold1h')}</option>
-                  <option value={180}>{t('settings.notifications.threshold3h')}</option>
-                  <option value={720}>{t('settings.notifications.threshold12h')}</option>
-                  <option value={1440}>{t('settings.notifications.threshold24h')}</option>
-                  <option value={2880}>{t('settings.notifications.threshold48h')}</option>
-                </select>
+                  options={thresholdOptions}
+                  onChange={(e) => setThreshold(Number(e.value))}
+                  appendTo={document.body}
+                />
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                   {t('settings.notifications.thresholdHint')}
                 </p>
               </div>
 
               {/* Email Notifications Toggle */}
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  id="email_notifications_toggle"
-                  checked={emailEnabled}
-                  onChange={(e) => setEmailEnabled(e.target.checked)}
-                  className="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer"
-                />
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
                 <label
                   htmlFor="email_notifications_toggle"
-                  className="cursor-pointer select-none space-y-0.5"
+                  className="cursor-pointer select-none space-y-0.5 flex-1"
                 >
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
                     {t('settings.notifications.emailNotificationsLabel')}
@@ -600,6 +628,11 @@ export const SettingsPage: React.FC = () => {
                     {t('settings.notifications.emailNotificationsDesc')}
                   </div>
                 </label>
+                <InputSwitch
+                  inputId="email_notifications_toggle"
+                  checked={emailEnabled}
+                  onChange={(e) => setEmailEnabled(Boolean(e.value))}
+                />
               </div>
 
               <div className="pt-2">
@@ -679,11 +712,14 @@ export const SettingsPage: React.FC = () => {
             </p>
 
             <div className="mt-4 p-3 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-              <p className="text-xs text-slate-700 dark:text-slate-300 font-medium mb-1.5">
+              <label
+                htmlFor={deleteConfirmId}
+                className="block text-xs text-slate-700 dark:text-slate-300 font-medium mb-1.5"
+              >
                 {t('settings.dangerZone.typeDeletePrompt')}
-              </p>
-              <input
-                type="text"
+              </label>
+              <InputText
+                id={deleteConfirmId}
                 autoFocus
                 value={deleteConfirmation}
                 onChange={(e) => {
@@ -691,7 +727,7 @@ export const SettingsPage: React.FC = () => {
                   setDeleteError(null)
                 }}
                 placeholder="DELETE"
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono font-bold tracking-widest text-slate-900 dark:text-slate-100 focus:outline-none focus:border-rose-500"
+                className="font-mono font-bold tracking-widest"
               />
             </div>
 

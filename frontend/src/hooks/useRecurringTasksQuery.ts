@@ -64,7 +64,8 @@ export const useUpdateRecurringTask = () => {
       const res = await recurringTaskApi.update(id, payload)
       return res.data
     },
-    onSuccess: (_data, vars) => {
+    onSuccess: (data, vars) => {
+      void data
       queryClient.invalidateQueries({ queryKey: recurringTaskKeys.all })
       queryClient.invalidateQueries({ queryKey: recurringTaskKeys.detail(vars.id) })
       queryClient.invalidateQueries({ queryKey: taskKeys.all })

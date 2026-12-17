@@ -559,7 +559,25 @@ public struct RecurringTaskWidgetView: View {
                     .padding(.vertical, 1.5)
                     .background(Color.orange.opacity(0.12))
                     .clipShape(Capsule())
-            } else if !subtask.isCompleted && !isCompact {
+            } else if !subtask.isCompleted && !subtask.isSkippable {
+                if isCompact {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color(red: 244/255, green: 63/255, blue: 94/255).opacity(0.85))
+                } else {
+                    HStack(spacing: 2.5) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 8, weight: .bold))
+                        Text(L10n.Tasks.subtaskMandatory)
+                            .font(.system(size: 8, weight: .bold))
+                    }
+                    .foregroundStyle(Color(red: 244/255, green: 63/255, blue: 94/255))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Color(red: 244/255, green: 63/255, blue: 94/255).opacity(0.14))
+                    .clipShape(Capsule())
+                }
+            } else if !subtask.isCompleted && !isCompact && subtask.isSkippable {
                 Button(intent: ToggleSubtaskCancelledIntent(taskId: taskId, subtaskId: subtask.id, isCancelled: true)) {
                     Image(systemName: "slash.circle")
                         .font(.system(size: 11, weight: .medium))
@@ -1325,7 +1343,25 @@ public struct CustomTaskWidgetView: View {
                     .padding(.vertical, 1.5)
                     .background(Color.orange.opacity(0.12))
                     .clipShape(Capsule())
-            } else if !subtask.isCompleted && !isCompact {
+            } else if !subtask.isCompleted && !subtask.isSkippable {
+                if isCompact {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color(red: 244/255, green: 63/255, blue: 94/255).opacity(0.85))
+                } else {
+                    HStack(spacing: 2.5) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 8, weight: .bold))
+                        Text(L10n.Tasks.subtaskMandatory)
+                            .font(.system(size: 8, weight: .bold))
+                    }
+                    .foregroundStyle(Color(red: 244/255, green: 63/255, blue: 94/255))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Color(red: 244/255, green: 63/255, blue: 94/255).opacity(0.14))
+                    .clipShape(Capsule())
+                }
+            } else if !subtask.isCompleted && !isCompact && subtask.isSkippable {
                 Button(intent: ToggleSubtaskCancelledIntent(taskId: taskId, subtaskId: subtask.id, isCancelled: true)) {
                     Image(systemName: "slash.circle")
                         .font(.system(size: 11, weight: .medium))

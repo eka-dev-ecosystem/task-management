@@ -1,5 +1,11 @@
-import React from 'react'
+import { Dropdown } from 'primereact/dropdown'
+import { InputText } from 'primereact/inputtext'
+import React, { useMemo } from 'react'
 
+import {
+  getProjectOptions,
+  projectOptionTemplate
+} from '@/features/tasks/TaskFormOptionTemplates'
 import { useProjects, useTasks } from '@/hooks'
 import { useTranslation } from '@/i18n'
 import { useTaskStore, useUIStore } from '@/stores'
@@ -36,6 +42,11 @@ export const TaskFilterBar: React.FC = () => {
 
   const focusCount = allTasks.filter((t) => t?.is_focus).length
 
+  const projectOptions = useMemo(
+    () => getProjectOptions(projects, t('tasks.allProjects')),
+    [projects, t]
+  )
+
   return (
     <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
       {/* Left: View Switcher & Search */}
@@ -70,33 +81,19 @@ export const TaskFilterBar: React.FC = () => {
 
         {/* Project Module Filter Dropdown */}
         {projects.length > 0 && (
-          <div className="relative">
-            <select
-              value={filterProject === null ? '' : String(filterProject)}
-              onChange={(e) => {
-                const val = e.target.value
-                setFilterProject(val ? parseInt(val, 10) : null)
-              }}
-              className="appearance-none rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-7 pr-8 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:border-indigo-500 cursor-pointer shadow-xs"
-            >
-              <option
-                value=""
-                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-              >
-                {t('tasks.allProjects')}
-              </option>
-              {projects.map((p) => (
-                <option
-                  key={p.id}
-                  value={String(p.id)}
-                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  📁 {p.name}
-                </option>
-              ))}
-            </select>
-            <i className="pi pi-folder absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-indigo-500 pointer-events-none" />
-            <i className="pi pi-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] text-slate-400 pointer-events-none" />
+          <div className="min-w-[180px]">
+            <Dropdown
+              value={filterProject}
+              options={projectOptions}
+              onChange={(e) => setFilterProject((e.value as number | null) ?? null)}
+              filter={projects.length > 5}
+              showClear={filterProject !== null}
+              placeholder={t('tasks.allProjects')}
+              itemTemplate={(opt) => projectOptionTemplate(opt, t('tasks.allProjects'))}
+              valueTemplate={(opt) => projectOptionTemplate(opt, t('tasks.allProjects'))}
+              appendTo={document.body}
+              className="w-full"
+            />
           </div>
         )}
 
@@ -141,20 +138,20 @@ export const TaskFilterBar: React.FC = () => {
 
       {/* Right: Search & Create Button */}
       <div className="flex items-center gap-2">
-        <div className="relative flex-1 sm:w-48">
-          <i className="pi pi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 text-xs" />
-          <input
-            type="text"
+        <div className="relative flex-1 sm:w-52">
+          <i className="pi pi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 text-xs pointer-events-none z-10" />
+          <InputText
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('tasks.searchPlaceholder')}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 pl-7 pr-7 py-1.5 text-xs text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none transition-colors"
+            className="pl-7! pr-7! py-1.5!"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer z-10"
             >
               <i className="pi pi-times text-[10px]" />
             </button>

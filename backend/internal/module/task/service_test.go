@@ -67,8 +67,9 @@ type mockRepository struct {
 	findTodayInstanceFunc            func(ctx context.Context, recurringTaskID int64, todayDate time.Time) (*TaskResponse, error)
 	createInstanceFromRecurringFunc   func(ctx context.Context, master *RecurringTaskResponse, dueDate time.Time) (*TaskResponse, error)
 	updateRecurringLastGeneratedFunc  func(ctx context.Context, id int64, t time.Time) error
-	createRecurringSubtaskFunc        func(ctx context.Context, recurringTaskID int64, title, description string, orderIndex int) error
-	updateRecurringSubtaskByTitleFunc func(ctx context.Context, recurringTaskID int64, oldTitle, newTitle, description string) error
+	createRecurringSubtaskFunc        func(ctx context.Context, recurringTaskID int64, title, description string, isSkippable bool, orderIndex int) error
+	updateRecurringSubtaskByTitleFunc func(ctx context.Context, recurringTaskID int64, oldTitle, newTitle, description string, isSkippable bool) error
+	syncSubtaskSkippableByTitleFunc   func(ctx context.Context, taskID int64, title string, isSkippable bool) error
 	deleteRecurringSubtaskByTitleFunc func(ctx context.Context, recurringTaskID int64, title string) error
 	syncRecurringFromTaskFunc         func(ctx context.Context, userID string, task *TaskResponse) error
 	convertTaskToRecurringFunc        func(ctx context.Context, userID string, taskID int64, pattern string, interval int, endDate *time.Time) (*RecurringTaskResponse, error)
@@ -316,16 +317,23 @@ func (m *mockRepository) UpdateRecurringLastGenerated(ctx context.Context, tx *s
 	return nil
 }
 
-func (m *mockRepository) CreateRecurringSubtask(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, title, description string, orderIndex int) error {
+func (m *mockRepository) CreateRecurringSubtask(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, title, description string, isSkippable bool, orderIndex int) error {
 	if m.createRecurringSubtaskFunc != nil {
-		return m.createRecurringSubtaskFunc(ctx, recurringTaskID, title, description, orderIndex)
+		return m.createRecurringSubtaskFunc(ctx, recurringTaskID, title, description, isSkippable, orderIndex)
 	}
 	return nil
 }
 
-func (m *mockRepository) UpdateRecurringSubtaskByTitle(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, oldTitle, newTitle, description string) error {
+func (m *mockRepository) UpdateRecurringSubtaskByTitle(ctx context.Context, tx *sqlx.Tx, recurringTaskID int64, oldTitle, newTitle, description string, isSkippable bool) error {
 	if m.updateRecurringSubtaskByTitleFunc != nil {
-		return m.updateRecurringSubtaskByTitleFunc(ctx, recurringTaskID, oldTitle, newTitle, description)
+		return m.updateRecurringSubtaskByTitleFunc(ctx, recurringTaskID, oldTitle, newTitle, description, isSkippable)
+	}
+	return nil
+}
+
+func (m *mockRepository) SyncSubtaskSkippableByTitle(ctx context.Context, tx *sqlx.Tx, taskID int64, title string, isSkippable bool) error {
+	if m.syncSubtaskSkippableByTitleFunc != nil {
+		return m.syncSubtaskSkippableByTitleFunc(ctx, taskID, title, isSkippable)
 	}
 	return nil
 }
@@ -991,7 +999,7 @@ func TestTaskService_AutoCompletionAndUnfocus(t *testing.T) {
 			},
 		}
 
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		isComp := true
 		res, err := svc.UpdateSubtask(ctx, userID, taskID, 2, UpdateSubtaskRequest{
 			IsCompleted: &isComp,
@@ -1050,7 +1058,7 @@ func TestTaskService_AutoCompletionAndUnfocus(t *testing.T) {
 			},
 		}
 
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		isComp := false
 		_, err := svc.UpdateSubtask(ctx, userID, taskID, 1, UpdateSubtaskRequest{
 			IsCompleted: &isComp,
@@ -1105,7 +1113,7 @@ func TestTaskService_AutoCompletionAndUnfocus(t *testing.T) {
 			},
 		}
 
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		isCanc := true
 		_, err := svc.UpdateSubtask(ctx, userID, taskID, 2, UpdateSubtaskRequest{
 			IsCancelled: &isCanc,
@@ -1422,11 +1430,11 @@ func TestTaskService_RecurringSubtasksSync(t *testing.T) {
 				IsRecurring:     true,
 			}, nil
 		},
-		createRecurringSubtaskFunc: func(ctx context.Context, recID int64, title, description string, orderIndex int) error {
+		createRecurringSubtaskFunc: func(ctx context.Context, recID int64, title, description string, isSkippable bool, orderIndex int) error {
 			createdRecSubtaskTitle = title
 			return nil
 		},
-		updateRecurringSubtaskByTitleFunc: func(ctx context.Context, recID int64, oldTitle, newTitle, description string) error {
+		updateRecurringSubtaskByTitleFunc: func(ctx context.Context, recID int64, oldTitle, newTitle, description string, isSkippable bool) error {
 			updatedRecSubtaskTitle = newTitle
 			return nil
 		},
@@ -1511,10 +1519,10 @@ func TestTaskService_RecurringSubtasksSync_Errors(t *testing.T) {
 		deleteSubtaskFunc: func(ctx context.Context, userID string, taskID int64, subtaskID int64) error {
 			return nil
 		},
-		createRecurringSubtaskFunc: func(ctx context.Context, recID int64, title, description string, orderIndex int) error {
+		createRecurringSubtaskFunc: func(ctx context.Context, recID int64, title, description string, isSkippable bool, orderIndex int) error {
 			return expectedErr
 		},
-		updateRecurringSubtaskByTitleFunc: func(ctx context.Context, recID int64, oldTitle, newTitle, description string) error {
+		updateRecurringSubtaskByTitleFunc: func(ctx context.Context, recID int64, oldTitle, newTitle, description string, isSkippable bool) error {
 			return expectedErr
 		},
 		deleteRecurringSubtaskByTitleFunc: func(ctx context.Context, recID int64, title string) error {
@@ -2544,7 +2552,7 @@ func TestTaskService_Subtask_SkippableEnforcement(t *testing.T) {
 			},
 		}
 
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		cancelTrue := true
 		_, err := svc.UpdateSubtask(ctx, testUserID, taskID, subtaskID, UpdateSubtaskRequest{
 			IsCancelled: &cancelTrue,
@@ -2590,7 +2598,7 @@ func TestTaskService_Subtask_SkippableEnforcement(t *testing.T) {
 			},
 		}
 
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		cancelTrue := true
 		res, err := svc.UpdateSubtask(ctx, testUserID, taskID, subtaskID, UpdateSubtaskRequest{
 			IsCancelled: &cancelTrue,
@@ -2622,7 +2630,7 @@ func TestTaskService_Subtask_SkippableEnforcement(t *testing.T) {
 			},
 		}
 
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		skippableFalse := false
 		_, err := svc.UpdateSubtask(ctx, testUserID, taskID, subtaskID, UpdateSubtaskRequest{
 			IsSkippable: &skippableFalse,
@@ -2670,7 +2678,7 @@ func TestTaskService_ReorderSubtasks(t *testing.T) {
 			},
 		}
 
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		res, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{
 			SubtaskIDs: []int64{103, 101, 102},
 		})
@@ -2710,7 +2718,7 @@ func TestTaskService_ReorderSubtasks(t *testing.T) {
 				return existingTask, nil
 			},
 		}
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		_, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{SubtaskIDs: []int64{101, 999}})
 		if err == nil {
 			t.Fatal("expected error for foreign subtask ID 999")
@@ -2723,10 +2731,193 @@ func TestTaskService_ReorderSubtasks(t *testing.T) {
 				return nil, nil
 			},
 		}
-		svc := NewService(mockRepo, &mockTransactor{})
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
 		_, err := svc.ReorderSubtasks(ctx, testUserID, taskID, ReorderSubtasksRequest{SubtaskIDs: []int64{101}})
 		if err == nil {
 			t.Fatal("expected TaskNotFound error")
+		}
+	})
+}
+
+func TestTaskService_SyncSkippableWithRecurring(t *testing.T) {
+	ctx := context.Background()
+	testUserID := "user-sync-skip"
+
+	t.Run("UpdateSubtask syncs is_skippable to recurring_subtasks", func(t *testing.T) {
+		taskID := int64(200)
+		masterID := int64(700)
+		subtaskID := int64(300)
+		var syncedSkippable *bool
+
+		mockRepo := &mockRepository{
+			findByIDFunc: func(ctx context.Context, userID string, id int64) (*TaskResponse, error) {
+				return &TaskResponse{
+					ID:              taskID,
+					UserID:          userID,
+					RecurringTaskID: &masterID,
+					Subtasks: []SubtaskResponse{
+						{ID: subtaskID, TaskID: taskID, Title: "Wajib Harian", IsSkippable: true},
+					},
+				}, nil
+			},
+			updateSubtaskFunc: func(ctx context.Context, userID string, tID int64, sID int64, req UpdateSubtaskRequest) (*SubtaskResponse, error) {
+				return &SubtaskResponse{
+					ID:          sID,
+					TaskID:      tID,
+					Title:       "Wajib Harian",
+					IsSkippable: false,
+				}, nil
+			},
+			updateRecurringSubtaskByTitleFunc: func(ctx context.Context, recurringTaskID int64, oldTitle, newTitle, description string, isSkippable bool) error {
+				syncedSkippable = &isSkippable
+				return nil
+			},
+		}
+
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
+		skippableFalse := false
+		_, err := svc.UpdateSubtask(ctx, testUserID, taskID, subtaskID, UpdateSubtaskRequest{
+			IsSkippable: &skippableFalse,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if syncedSkippable == nil || *syncedSkippable != false {
+			t.Fatalf("expected recurring_subtasks is_skippable=false to be synced, got %v", syncedSkippable)
+		}
+	})
+
+	t.Run("UpdateRecurringTask syncs is_skippable to today's active instance and broadcasts", func(t *testing.T) {
+		masterID := int64(701)
+		todayTaskID := int64(201)
+		syncedMap := make(map[string]bool)
+		skippableFalse := false
+
+		mockRepo := &mockRepository{
+			updateRecurringFunc: func(ctx context.Context, userID string, id int64, req UpdateRecurringTaskRequest) (*RecurringTaskResponse, error) {
+				return &RecurringTaskResponse{
+					ID:                masterID,
+					UserID:            userID,
+					Title:             "Morning Routine",
+					RecurrencePattern: "daily",
+					IsActive:          true,
+					Subtasks: []RecurringSubtaskResponse{
+						{ID: 1, RecurringTaskID: masterID, Title: "Sholat Subuh", IsSkippable: false},
+						{ID: 2, RecurringTaskID: masterID, Title: "Baca Buku", IsSkippable: true},
+					},
+				}, nil
+			},
+			findTodayInstanceFunc: func(ctx context.Context, recurringTaskID int64, todayDate time.Time) (*TaskResponse, error) {
+				return &TaskResponse{
+					ID:              todayTaskID,
+					UserID:          testUserID,
+					Status:          "todo",
+					RecurringTaskID: &masterID,
+				}, nil
+			},
+			syncSubtaskSkippableByTitleFunc: func(ctx context.Context, taskID int64, title string, isSkippable bool) error {
+				if taskID == todayTaskID {
+					syncedMap[title] = isSkippable
+				}
+				return nil
+			},
+		}
+
+		pushCh := make(chan map[string]string, 2)
+		pushSender := &mockTaskPushSender{sentCh: pushCh}
+		reminderRepo := &mockTaskReminderRepo{tokens: []string{"token-1"}}
+
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
+		svc.SetNotificationDependencies(nil, nil, pushSender, reminderRepo, nil, nil)
+		subtasksReq := []CreateRecurringSubtaskItem{
+			{Title: "Sholat Subuh", IsSkippable: &skippableFalse},
+			{Title: "Baca Buku"},
+		}
+		_, err := svc.UpdateRecurringTask(ctx, testUserID, masterID, UpdateRecurringTaskRequest{
+			Subtasks: &subtasksReq,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if val, ok := syncedMap["Sholat Subuh"]; !ok || val != false {
+			t.Fatalf("expected 'Sholat Subuh' synced as false, got %v (present=%v)", val, ok)
+		}
+		if val, ok := syncedMap["Baca Buku"]; !ok || val != true {
+			t.Fatalf("expected 'Baca Buku' synced as true, got %v (present=%v)", val, ok)
+		}
+		select {
+		case payload := <-pushCh:
+			if payload["type"] != "widget:sync" {
+				t.Fatalf("expected type 'widget:sync', got '%s'", payload["type"])
+			}
+			if payload["task_id"] != fmt.Sprintf("%d", todayTaskID) {
+				t.Fatalf("expected widget:sync push for todayTaskID %d, got '%s'", todayTaskID, payload["task_id"])
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for widget:sync push")
+		}
+	})
+
+	t.Run("UpdateRecurringTask uses todayDueDate in user timezone during 00:00-06:59 WIB", func(t *testing.T) {
+		masterID := int64(702)
+		todayTaskID := int64(202)
+		var capturedTodayDate time.Time
+		synced := false
+		skippableFalse := false
+
+		mockRepo := &mockRepository{
+			getUserThresholdFunc: func(ctx context.Context, userID string) (int, string, error) {
+				return 1440, "Asia/Jakarta", nil
+			},
+			updateRecurringFunc: func(ctx context.Context, userID string, id int64, req UpdateRecurringTaskRequest) (*RecurringTaskResponse, error) {
+				return &RecurringTaskResponse{
+					ID:                masterID,
+					UserID:            userID,
+					Title:             "Early Morning Routine",
+					RecurrencePattern: "daily",
+					IsActive:          true,
+					Subtasks: []RecurringSubtaskResponse{
+						{ID: 1, RecurringTaskID: masterID, Title: "Subuh", IsSkippable: false},
+					},
+				}, nil
+			},
+			findTodayInstanceFunc: func(ctx context.Context, recurringTaskID int64, todayDate time.Time) (*TaskResponse, error) {
+				capturedTodayDate = todayDate
+				return &TaskResponse{
+					ID:              todayTaskID,
+					UserID:          testUserID,
+					Status:          "todo",
+					RecurringTaskID: &masterID,
+				}, nil
+			},
+			syncSubtaskSkippableByTitleFunc: func(ctx context.Context, taskID int64, title string, isSkippable bool) error {
+				if taskID == todayTaskID && title == "Subuh" && !isSkippable {
+					synced = true
+				}
+				return nil
+			},
+		}
+
+		svc := NewService(mockRepo, &mockTransactor{}).(*service)
+		// 2026-12-16 17:30 UTC == 2026-12-17 00:30 WIB (UTC+7)
+		svc.nowFunc = func() time.Time {
+			return time.Date(2026, 12, 16, 17, 30, 0, 0, time.UTC)
+		}
+
+		subtasksReq := []CreateRecurringSubtaskItem{
+			{Title: "Subuh", IsSkippable: &skippableFalse},
+		}
+		_, err := svc.UpdateRecurringTask(ctx, testUserID, masterID, UpdateRecurringTaskRequest{
+			Subtasks: &subtasksReq,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got := capturedTodayDate.UTC().Format("2006-01-02"); got != "2026-12-17" {
+			t.Fatalf("expected FindTodayInstance UTC date '2026-12-17', got '%s' (raw=%v)", got, capturedTodayDate)
+		}
+		if !synced {
+			t.Fatalf("expected Subuh subtask is_skippable=false to be synced")
 		}
 	})
 }

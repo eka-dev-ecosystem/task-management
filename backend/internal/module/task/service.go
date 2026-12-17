@@ -658,7 +658,7 @@ func (s *service) CreateSubtask(ctx context.Context, userID string, taskID int64
 		if res != nil {
 			// Sync to recurring_subtasks template if this task belongs to a recurring series
 			if entity.RecurringTaskID != nil {
-				if err := s.repo.CreateRecurringSubtask(ctx, tx, *entity.RecurringTaskID, req.Title, req.Description, res.OrderIndex); err != nil {
+				if err := s.repo.CreateRecurringSubtask(ctx, tx, *entity.RecurringTaskID, req.Title, req.Description, res.IsSkippable, res.OrderIndex); err != nil {
 					return fmt.Errorf("failed to sync recurring subtask: %w", err)
 				}
 			}
@@ -753,8 +753,8 @@ func (s *service) UpdateSubtask(ctx context.Context, userID string, taskID int64
 		}
 		if res != nil {
 			// Sync to recurring_subtasks template if this task belongs to a recurring series
-			if entity.RecurringTaskID != nil && (req.Title != nil || req.Description != nil || req.HasDescription) {
-				if err := s.repo.UpdateRecurringSubtaskByTitle(ctx, tx, *entity.RecurringTaskID, oldTitle, res.Title, res.Description); err != nil {
+			if entity.RecurringTaskID != nil && (req.Title != nil || req.Description != nil || req.HasDescription || req.IsSkippable != nil) {
+				if err := s.repo.UpdateRecurringSubtaskByTitle(ctx, tx, *entity.RecurringTaskID, oldTitle, res.Title, res.Description, res.IsSkippable); err != nil {
 					return fmt.Errorf("failed to sync recurring subtask update: %w", err)
 				}
 			}
@@ -1563,6 +1563,7 @@ func (s *service) GetRecurringTaskByID(ctx context.Context, userID string, id in
 
 func (s *service) UpdateRecurringTask(ctx context.Context, userID string, id int64, req UpdateRecurringTaskRequest) (*RecurringTaskResponse, error) {
 	var res *RecurringTaskResponse
+	var syncTaskID int64
 	err := s.db.WithTransactionCtx(ctx, func(tx *sqlx.Tx) error {
 		ctx := database.ContextWithTx(ctx, tx)
 		var err error
@@ -1570,22 +1571,65 @@ func (s *service) UpdateRecurringTask(ctx context.Context, userID string, id int
 		if err != nil {
 			return err
 		}
-		if res != nil && s.recurrenceScheduler != nil {
-			if !res.IsActive {
-				_ = s.recurrenceScheduler.CancelTaskRecurrence(ctx, res.ID)
-			} else {
-				_, tz, _ := s.repo.GetUserThresholdAndTimezone(ctx, tx, userID)
-				loc, _ := time.LoadLocation(tz)
-				if loc == nil {
-					loc = time.Local
+		if res != nil {
+			_, tz, _ := s.repo.GetUserThresholdAndTimezone(ctx, tx, userID)
+			if tz == "" {
+				tz = "Asia/Jakarta"
+			}
+			loc, _ := time.LoadLocation(tz)
+			if loc == nil {
+				loc = time.Local
+			}
+			nowInLoc := s.now().In(loc)
+
+			if req.Subtasks != nil {
+				todayDueDate := time.Date(nowInLoc.Year(), nowInLoc.Month(), nowInLoc.Day(), 23, 59, 59, 0, loc)
+				if res.DueTime != nil && *res.DueTime != "" {
+					if t, parseErr := time.Parse("15:04:05", *res.DueTime); parseErr == nil {
+						todayDueDate = time.Date(nowInLoc.Year(), nowInLoc.Month(), nowInLoc.Day(), t.Hour(), t.Minute(), t.Second(), 0, loc)
+					} else if t, parseErr2 := time.Parse("15:04", *res.DueTime); parseErr2 == nil {
+						todayDueDate = time.Date(nowInLoc.Year(), nowInLoc.Month(), nowInLoc.Day(), t.Hour(), t.Minute(), 0, 0, loc)
+					}
 				}
-				nowInLoc := s.now().In(loc)
-				nextMidnight := getNextOccurrenceMidnight(res.RecurrencePattern, res.RecurrenceInterval, nowInLoc, tz, res.CreatedAt)
-				_ = s.recurrenceScheduler.ScheduleTaskRecurrence(ctx, res.ID, nextMidnight)
+				todayInstance, err := s.repo.FindTodayInstance(ctx, tx, res.ID, todayDueDate)
+				if err == nil && todayInstance != nil && todayInstance.Status != "done" {
+					syncTaskID = todayInstance.ID
+					for _, st := range res.Subtasks {
+						if err := s.repo.SyncSubtaskSkippableByTitle(ctx, tx, todayInstance.ID, st.Title, st.IsSkippable); err != nil {
+							return err
+						}
+					}
+				}
+			}
+
+			if s.recurrenceScheduler != nil {
+				if !res.IsActive {
+					_ = s.recurrenceScheduler.CancelTaskRecurrence(ctx, res.ID)
+				} else {
+					nextMidnight := getNextOccurrenceMidnight(res.RecurrencePattern, res.RecurrenceInterval, nowInLoc, tz, res.CreatedAt)
+					_ = s.recurrenceScheduler.ScheduleTaskRecurrence(ctx, res.ID, nextMidnight)
+				}
 			}
 		}
 		return nil
 	})
+	if err == nil && res != nil {
+		targetID := syncTaskID
+		if targetID == 0 {
+			targetID = res.ID
+		}
+		if s.hub != nil {
+			s.hub.Broadcast(&realtime.Message{
+				Type:   "task:updated",
+				UserID: userID,
+				Data: map[string]any{
+					"task_id":      targetID,
+					"recurring_id": res.ID,
+				},
+			})
+		}
+		s.broadcastWidgetSyncPush(userID, targetID, "task:updated")
+	}
 	return res, err
 }
 

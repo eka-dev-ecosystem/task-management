@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react'
+import { InputText } from 'primereact/inputtext'
+import { InputTextarea } from 'primereact/inputtextarea'
+import React, { useEffect, useId, useState } from 'react'
 
 import { useCreateProject, useUpdateProject } from '@/hooks'
 import { useTranslation } from '@/i18n'
@@ -31,6 +33,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const { t } = useTranslation()
   const createMutation = useCreateProject()
   const updateMutation = useUpdateProject()
+
+  const nameId = useId()
+  const descId = useId()
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -106,30 +111,36 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor={nameId}
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+            >
               {t('projects.nameLabel')} <span className="text-rose-500 font-bold">*</span>
             </label>
-            <input
-              type="text"
+            <InputText
+              id={nameId}
               required
               autoFocus
               placeholder={t('projects.namePlaceholder')}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 transition-colors"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor={descId}
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+            >
               {t('projects.descLabel')}
             </label>
-            <textarea
+            <InputTextarea
+              id={descId}
               rows={2}
+              autoResize
               placeholder={t('projects.descPlaceholder')}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 resize-none transition-colors"
             />
           </div>
 
@@ -143,7 +154,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
-                  className={`w-6 h-6 rounded-full transition-transform ${
+                  className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
                     color === c
                       ? 'scale-125 ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-slate-900'
                       : 'hover:scale-110'
@@ -158,14 +169,14 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               {t('projects.cancel')}
             </button>
             <button
               type="submit"
               disabled={isSubmitting || !name.trim()}
-              className="px-4 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 transition-colors flex items-center gap-1.5"
+              className="px-4 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               {isSubmitting && <i className="pi pi-spin pi-spinner text-xs" />}
               {initialProject ? t('projects.save') : t('projects.create')}

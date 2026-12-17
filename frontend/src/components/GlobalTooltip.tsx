@@ -208,7 +208,7 @@ export const GlobalTooltip: React.FC = () => {
       nextY = finalY
 
       if (position === 'left') {
-        let finalX = rect.left - 6
+        const finalX = rect.left - 6
         if (finalX - tooltipWidth < 12) {
           if (rect.right + 6 + tooltipWidth <= window.innerWidth - 12) {
             nextPos = 'right'
@@ -220,7 +220,7 @@ export const GlobalTooltip: React.FC = () => {
           nextX = finalX
         }
       } else {
-        let finalX = rect.right + 6
+        const finalX = rect.right + 6
         if (finalX + tooltipWidth > window.innerWidth - 12) {
           if (rect.left - 6 - tooltipWidth >= 12) {
             nextPos = 'left'

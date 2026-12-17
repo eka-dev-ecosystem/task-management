@@ -1,8 +1,19 @@
+import { Checkbox } from 'primereact/checkbox'
 import { confirmDialog } from 'primereact/confirmdialog'
+import { Dropdown } from 'primereact/dropdown'
+import { InputNumber } from 'primereact/inputnumber'
 import { InputSwitch } from 'primereact/inputswitch'
-import React, { useMemo, useState } from 'react'
+import { InputText } from 'primereact/inputtext'
+import { InputTextarea } from 'primereact/inputtextarea'
+import React, { useId, useMemo, useState } from 'react'
 
 import { getLocalizedErrorMessage } from '@/api'
+import {
+  getPriorityOptions,
+  getProjectOptions,
+  priorityOptionTemplate,
+  projectOptionTemplate
+} from '@/features/tasks/TaskFormOptionTemplates'
 import {
   useCreateRecurringTask,
   useDeleteRecurringTask,
@@ -104,8 +115,20 @@ const cleanPayloadDueTime = (dt: string): string | null => {
 
 export const RecurringTasksManagementView: React.FC = () => {
   const { t } = useTranslation()
+  const titleId = useId()
+  const descId = useId()
+  const projectSelectId = useId()
+  const prioritySelectId = useId()
+  const patternSelectId = useId()
+  const intervalInputId = useId()
+  const newSubtaskInputId = useId()
+  const skippableCheckId = useId()
+
   const { data: rawTemplates, isLoading, isError, refetch } = useRecurringTasks()
-  const templates = Array.isArray(rawTemplates) ? rawTemplates : []
+  const templates = useMemo(
+    () => (Array.isArray(rawTemplates) ? rawTemplates : []),
+    [rawTemplates]
+  )
   const { data: projects = [] } = useProjects()
 
   const toggleActiveMutation = useToggleActiveRecurringTask()
@@ -230,6 +253,13 @@ export const RecurringTasksManagementView: React.FC = () => {
       is_skippable: st.is_skippable,
       order_index: idx
     }))
+    if (newSubtaskInput.trim()) {
+      subtaskPayload.push({
+        title: newSubtaskInput.trim(),
+        is_skippable: newSubtaskSkippable,
+        order_index: subtaskPayload.length
+      })
+    }
 
     const sanitizedDueTime = cleanPayloadDueTime(formDueTime)
 
@@ -262,6 +292,8 @@ export const RecurringTasksManagementView: React.FC = () => {
         await createMutation.mutateAsync(payload)
       }
 
+      setNewSubtaskInput('')
+      setNewSubtaskSkippable(true)
       setIsModalOpen(false)
     } catch (err) {
       setFormErrorMsg(getLocalizedErrorMessage(err, t))
@@ -298,6 +330,21 @@ export const RecurringTasksManagementView: React.FC = () => {
 
   const activeCount = useMemo(() => templates.filter((t) => t.is_active).length, [templates])
   const pausedCount = useMemo(() => templates.filter((t) => !t.is_active).length, [templates])
+
+  const projectOptions = useMemo(
+    () => getProjectOptions(projects, t('recurring.form.noProject')),
+    [projects, t]
+  )
+  const priorityOptions = useMemo(() => getPriorityOptions(t), [t])
+  const patternOptions = useMemo(
+    () => [
+      { label: t('recurring.form.patternDaily'), value: 'daily' as RecurrencePattern },
+      { label: t('recurring.form.patternWeekdays'), value: 'weekdays' as RecurrencePattern },
+      { label: t('recurring.form.patternWeekly'), value: 'weekly' as RecurrencePattern },
+      { label: t('recurring.form.patternMonthly'), value: 'monthly' as RecurrencePattern }
+    ],
+    [t]
+  )
 
   const getPatternLabel = (pattern: RecurrencePattern, interval: number) => {
     const unitMap: Record<RecurrencePattern, string> = {
@@ -386,20 +433,20 @@ export const RecurringTasksManagementView: React.FC = () => {
         </div>
 
         {/* Search input */}
-        <div className="relative min-w-[200px] max-w-xs">
-          <i className="pi pi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none" />
-          <input
-            type="text"
+        <div className="relative min-w-[220px] max-w-xs">
+          <i className="pi pi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none z-10" />
+          <InputText
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('recurring.searchPlaceholder')}
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-indigo-500 transition-colors"
+            className="pl-8! pr-7! py-1.5!"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer z-10"
             >
               <i className="pi pi-times text-[10px]" />
             </button>
@@ -625,25 +672,24 @@ export const RecurringTasksManagementView: React.FC = () => {
             <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-4">
               {/* Title */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label
+                  htmlFor={titleId}
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                >
                   {t('recurring.form.titleLabel')} <span className="text-rose-500 font-bold">*</span>
                 </label>
-                <input
-                  type="text"
+                <InputText
+                  id={titleId}
                   required
                   autoFocus
                   value={formTitle}
+                  invalid={formTouched && !formTitle.trim()}
                   onBlur={() => setFormTouched(true)}
                   onChange={(e) => {
                     setFormTitle(e.target.value)
                     if (formTouched) setFormTouched(true)
                   }}
                   placeholder={t('recurring.form.titlePlaceholder')}
-                  className={`w-full rounded-lg border px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none transition-colors ${
-                    formTouched && !formTitle.trim()
-                      ? 'border-rose-500 focus:border-rose-500 ring-1 ring-rose-500/30'
-                      : 'border-slate-200 dark:border-slate-800 focus:border-indigo-500'
-                  }`}
                 />
                 {formTouched && !formTitle.trim() && (
                   <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium">
@@ -655,66 +701,61 @@ export const RecurringTasksManagementView: React.FC = () => {
 
               {/* Description */}
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                <label
+                  htmlFor={descId}
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                >
                   {t('recurring.form.descriptionLabel')}
                 </label>
-                <textarea
+                <InputTextarea
+                  id={descId}
                   rows={2}
+                  autoResize
                   value={formDesc}
                   onChange={(e) => setFormDesc(e.target.value)}
                   placeholder={t('recurring.form.descriptionPlaceholder')}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none resize-none transition-colors"
                 />
               </div>
 
               {/* Project & Priority */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label
+                    htmlFor={projectSelectId}
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
                     {t('recurring.form.projectLabel')}
                   </label>
-                  <select
-                    value={formProjectId === null ? '' : String(formProjectId)}
-                    onChange={(e) => setFormProjectId(e.target.value ? parseInt(e.target.value, 10) : null)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                  >
-                    <option value="" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-                      {t('recurring.form.noProject')}
-                    </option>
-                    {projects.map((p) => (
-                      <option
-                        key={p.id}
-                        value={String(p.id)}
-                        className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                      >
-                        📁 {p.name}
-                      </option>
-                    ))}
-                  </select>
+                  <Dropdown
+                    inputId={projectSelectId}
+                    value={formProjectId}
+                    options={projectOptions}
+                    onChange={(e) => setFormProjectId((e.value as number | null) ?? null)}
+                    filter={projects.length > 5}
+                    showClear={formProjectId !== null}
+                    placeholder={t('recurring.form.noProject')}
+                    itemTemplate={(opt) => projectOptionTemplate(opt, t('recurring.form.noProject'))}
+                    valueTemplate={(opt) => projectOptionTemplate(opt, t('recurring.form.noProject'))}
+                    appendTo={document.body}
+                  />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label
+                    htmlFor={prioritySelectId}
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
                     {t('recurring.form.priorityLabel')} <span className="text-rose-500 font-bold">*</span>
                   </label>
-                  <select
+                  <Dropdown
+                    inputId={prioritySelectId}
                     value={formPriority}
-                    onChange={(e) => setFormPriority(e.target.value as TaskPriority)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                  >
-                    <option value="low" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-                      {t('recurring.form.priorityLow')}
-                    </option>
-                    <option value="medium" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-                      {t('recurring.form.priorityMedium')}
-                    </option>
-                    <option value="high" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-                      {t('recurring.form.priorityHigh')}
-                    </option>
-                    <option value="urgent" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-                      {t('recurring.form.priorityUrgent')}
-                    </option>
-                  </select>
+                    options={priorityOptions}
+                    onChange={(e) => setFormPriority(e.value as TaskPriority)}
+                    itemTemplate={priorityOptionTemplate}
+                    valueTemplate={(opt) => priorityOptionTemplate(opt)}
+                    appendTo={document.body}
+                  />
                 </div>
               </div>
 
@@ -722,24 +763,27 @@ export const RecurringTasksManagementView: React.FC = () => {
               <div className="p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-900/40 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+                    <label
+                      htmlFor={patternSelectId}
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5"
+                    >
                       <i className="pi pi-sync text-indigo-500 text-[10px]" />
                       {t('recurring.form.patternLabel')}
                     </label>
-                    <select
+                    <Dropdown
+                      inputId={patternSelectId}
                       value={formPattern}
-                      onChange={(e) => setFormPattern(e.target.value as RecurrencePattern)}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors"
-                    >
-                      <option value="daily">{t('recurring.form.patternDaily')}</option>
-                      <option value="weekdays">{t('recurring.form.patternWeekdays')}</option>
-                      <option value="weekly">{t('recurring.form.patternWeekly')}</option>
-                      <option value="monthly">{t('recurring.form.patternMonthly')}</option>
-                    </select>
+                      options={patternOptions}
+                      onChange={(e) => setFormPattern(e.value as RecurrencePattern)}
+                      appendTo={document.body}
+                    />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
+                    <label
+                      htmlFor={intervalInputId}
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between"
+                    >
                       <span>{t('recurring.form.intervalLabel')}</span>
                       <span className="text-[10px] text-slate-400 font-normal">
                         {formPattern === 'daily'
@@ -751,14 +795,17 @@ export const RecurringTasksManagementView: React.FC = () => {
                           : ''}
                       </span>
                     </label>
-                    <input
-                      type="number"
+                    <InputNumber
+                      inputId={intervalInputId}
                       min={1}
                       max={365}
                       disabled={formPattern === 'weekdays'}
                       value={formInterval}
-                      onChange={(e) => setFormInterval(Math.max(1, Number(e.target.value)))}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50 transition-colors"
+                      onValueChange={(e) => setFormInterval(Math.max(1, Number(e.value) || 1))}
+                      showButtons
+                      buttonLayout="horizontal"
+                      decrementButtonIcon="pi pi-minus text-[10px]"
+                      incrementButtonIcon="pi pi-plus text-[10px]"
                     />
                   </div>
                 </div>
@@ -947,36 +994,34 @@ export const RecurringTasksManagementView: React.FC = () => {
                 {/* Add Subtask Input */}
                 <div className="space-y-1.5">
                   <div className="flex gap-2">
-                    <input
-                      type="text"
+                    <InputText
+                      id={newSubtaskInputId}
                       value={newSubtaskInput}
                       onChange={(e) => setNewSubtaskInput(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                           e.preventDefault()
                           handleAddSubtask(e)
                         }
                       }}
                       placeholder={t('recurring.form.subtaskPlaceholder')}
-                      className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none transition-colors"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddSubtask()}
                       disabled={!newSubtaskInput.trim()}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 disabled:opacity-50 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 disabled:opacity-50 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                     >
                       <i className="pi pi-plus text-[10px]" />
                       {t('recurring.form.addSubtaskBtn')}
                     </button>
                   </div>
                   <div className="flex items-center justify-between px-0.5">
-                    <label className="flex items-center gap-1.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
+                    <label htmlFor={skippableCheckId} className="flex items-center gap-2 cursor-pointer select-none">
+                      <Checkbox
+                        inputId={skippableCheckId}
                         checked={newSubtaskSkippable}
-                        onChange={(e) => setNewSubtaskSkippable(e.target.checked)}
-                        className="rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer"
+                        onChange={(e) => setNewSubtaskSkippable(Boolean(e.checked))}
                       />
                       <span className="text-[11px] text-slate-600 dark:text-slate-400">
                         {t('recurring.form.subtaskSkippableLabel')}

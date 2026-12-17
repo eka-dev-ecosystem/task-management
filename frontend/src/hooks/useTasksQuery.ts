@@ -455,17 +455,20 @@ export const useAddSubtask = () => {
       taskId,
       title,
       description,
-      dueDate
+      dueDate,
+      isSkippable
     }: {
       taskId: number
       title: string
       description?: string
       dueDate?: string | null
+      isSkippable?: boolean
     }) => {
       const res = await taskApi.createSubtask(taskId, {
         title,
         description,
-        due_date: dueDate
+        due_date: dueDate,
+        is_skippable: isSkippable
       })
       return { taskId, subtask: res.data }
     },
@@ -849,6 +852,16 @@ export const useUpdateSubtask = () => {
           subtasks: updatedSubtasks
         }
       })
+      const store = useTaskStore.getState()
+      if (store.selectedTask?.id === taskId) {
+        const updatedSubtasks = (store.selectedTask.subtasks || []).map((st) =>
+          st.id === subtask.id ? subtask : st
+        )
+        store.setSelectedTask({
+          ...store.selectedTask,
+          subtasks: updatedSubtasks
+        })
+      }
       queryClient.invalidateQueries({ queryKey: taskKeys.detail(taskId), refetchType: 'all' })
       queryClient.invalidateQueries({ queryKey: taskKeys.all, refetchType: 'all' })
     },

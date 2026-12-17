@@ -1,0 +1,646 @@
+/* ==========================================================================
+   PrimeReact Forms Unified Light & Dark Styling (Indigo / Slate Design System)
+   ========================================================================== */
+
+/* InputText & InputTextarea */
+.p-inputtext,
+.p-inputtextarea {
+  width: 100%;
+  font: inherit;
+  font-size: 0.75rem !important;
+  line-height: 1.4 !important;
+  color: #0f172a !important;
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 0.625rem !important;
+  padding: 0.5rem 0.75rem !important;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease !important;
+  outline: none !important;
+}
+
+.dark .p-inputtext,
+.dark .p-inputtextarea {
+  color: #f1f5f9 !important;
+  background: #020617 !important;
+  border-color: #1e293b !important;
+}
+
+.p-inputtext::placeholder,
+.p-inputtextarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+.dark .p-inputtext::placeholder,
+.dark .p-inputtextarea::placeholder {
+  color: #64748b !important;
+}
+
+.p-inputtext:enabled:hover,
+.p-inputtextarea:enabled:hover {
+  border-color: #cbd5e1 !important;
+}
+
+.dark .p-inputtext:enabled:hover,
+.dark .p-inputtextarea:enabled:hover {
+  border-color: #334155 !important;
+}
+
+.p-inputtext:enabled:focus,
+.p-inputtext:enabled:focus-visible,
+.p-inputtextarea:enabled:focus,
+.p-inputtextarea:enabled:focus-visible {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2) !important;
+  background: #ffffff !important;
+}
+
+.dark .p-inputtext:enabled:focus,
+.dark .p-inputtext:enabled:focus-visible,
+.dark .p-inputtextarea:enabled:focus,
+.dark .p-inputtextarea:enabled:focus-visible {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.28) !important;
+  background: #090d16 !important;
+}
+
+.p-inputtext.p-invalid,
+.p-inputtextarea.p-invalid {
+  border-color: #f43f5e !important;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.2) !important;
+}
+
+.p-inputtext:disabled,
+.p-inputtextarea:disabled {
+  opacity: 0.65 !important;
+  cursor: not-allowed !important;
+  background: #f1f5f9 !important;
+}
+
+.dark .p-inputtext:disabled,
+.dark .p-inputtextarea:disabled {
+  background: rgba(15, 23, 42, 0.5) !important;
+}
+
+/* Search icon prefix support */
+.p-input-icon-left > .p-inputtext {
+  padding-left: 2rem !important;
+}
+
+/* Dropdown */
+.p-dropdown {
+  display: inline-flex !important;
+  align-items: center !important;
+  width: 100%;
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 0.625rem !important;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease !important;
+  cursor: pointer !important;
+  min-height: 2.125rem !important;
+  outline: none !important;
+}
+
+.dark .p-dropdown {
+  background: #020617 !important;
+  border-color: #1e293b !important;
+}
+
+.p-dropdown:not(.p-disabled):hover {
+  border-color: #cbd5e1 !important;
+}
+
+.dark .p-dropdown:not(.p-disabled):hover {
+  border-color: #334155 !important;
+}
+
+.p-dropdown:not(.p-disabled).p-focus {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2) !important;
+}
+
+.dark .p-dropdown:not(.p-disabled).p-focus {
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.28) !important;
+}
+
+.p-dropdown.p-invalid {
+  border-color: #f43f5e !important;
+}
+
+.p-dropdown .p-dropdown-label {
+  flex: 1 1 auto !important;
+  background: transparent !important;
+  border: 0 none !important;
+  padding: 0.4375rem 0.75rem !important;
+  font-size: 0.75rem !important;
+  font-weight: 500 !important;
+  color: #0f172a !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.375rem !important;
+  min-width: 0 !important;
+}
+
+.dark .p-dropdown .p-dropdown-label {
+  color: #e2e8f0 !important;
+}
+
+.p-dropdown .p-dropdown-label.p-placeholder {
+  color: #94a3b8 !important;
+}
+
+.dark .p-dropdown .p-dropdown-label.p-placeholder {
+  color: #64748b !important;
+}
+
+.p-dropdown.p-dropdown-clearable .p-dropdown-label {
+  padding-right: 1.5rem !important;
+}
+
+.p-dropdown .p-dropdown-trigger {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 2rem !important;
+  color: #64748b !important;
+  flex-shrink: 0 !important;
+}
+
+.dark .p-dropdown .p-dropdown-trigger {
+  color: #94a3b8 !important;
+}
+
+.p-dropdown .p-dropdown-clear-icon {
+  color: #94a3b8 !important;
+  right: 2rem !important;
+  width: 0.7rem !important;
+  height: 0.7rem !important;
+}
+
+.p-dropdown .p-dropdown-clear-icon:hover {
+  color: #f43f5e !important;
+}
+
+/* Dropdown Overlay Panel (portaled to body) */
+.p-dropdown-panel {
+  z-index: 9999 !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 0.75rem !important;
+  box-shadow:
+    0 16px 32px -6px rgba(15, 23, 42, 0.14),
+    0 4px 10px -2px rgba(15, 23, 42, 0.06) !important;
+  overflow: hidden !important;
+  margin-top: 0.25rem !important;
+}
+
+.dark .p-dropdown-panel {
+  background: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #1e293b !important;
+  box-shadow:
+    0 20px 40px -8px rgba(0, 0, 0, 0.65),
+    0 6px 14px -4px rgba(0, 0, 0, 0.45) !important;
+}
+
+.p-dropdown-panel .p-dropdown-header {
+  padding: 0.5rem !important;
+  background: #f8fafc !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.dark .p-dropdown-panel .p-dropdown-header {
+  background: #090d16 !important;
+  border-bottom-color: #1e293b !important;
+}
+
+.p-dropdown-panel .p-dropdown-header .p-dropdown-filter {
+  padding: 0.375rem 1.75rem 0.375rem 0.625rem !important;
+  font-size: 0.75rem !important;
+}
+
+.p-dropdown-panel .p-dropdown-header .p-dropdown-filter-icon {
+  right: 0.625rem !important;
+  color: #94a3b8 !important;
+  width: 0.75rem !important;
+  height: 0.75rem !important;
+}
+
+.p-dropdown-panel .p-dropdown-items {
+  padding: 0.25rem !important;
+}
+
+.p-dropdown-panel .p-dropdown-items .p-dropdown-item {
+  padding: 0.45rem 0.65rem !important;
+  border-radius: 0.5rem !important;
+  font-size: 0.75rem !important;
+  color: #334155 !important;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.5rem !important;
+}
+
+.dark .p-dropdown-panel .p-dropdown-items .p-dropdown-item {
+  color: #cbd5e1 !important;
+}
+
+.p-dropdown-panel .p-dropdown-items .p-dropdown-item:not(.p-highlight):not(.p-disabled):hover,
+.p-dropdown-panel .p-dropdown-items .p-dropdown-item:not(.p-highlight):not(.p-disabled).p-focus {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.dark .p-dropdown-panel .p-dropdown-items .p-dropdown-item:not(.p-highlight):not(.p-disabled):hover,
+.dark .p-dropdown-panel .p-dropdown-items .p-dropdown-item:not(.p-highlight):not(.p-disabled).p-focus {
+  background: #1e293b !important;
+  color: #f8fafc !important;
+}
+
+.p-dropdown-panel .p-dropdown-items .p-dropdown-item.p-highlight {
+  background: rgba(99, 102, 241, 0.12) !important;
+  color: #4f46e5 !important;
+  font-weight: 600 !important;
+}
+
+.dark .p-dropdown-panel .p-dropdown-items .p-dropdown-item.p-highlight {
+  background: rgba(99, 102, 241, 0.22) !important;
+  color: #a5b4fc !important;
+}
+
+.p-dropdown-panel .p-dropdown-items .p-dropdown-empty-message {
+  padding: 0.75rem !important;
+  font-size: 0.75rem !important;
+  color: #94a3b8 !important;
+  text-align: center !important;
+}
+
+/* InputNumber */
+.p-inputnumber {
+  display: inline-flex !important;
+  width: 100%;
+  align-items: stretch !important;
+}
+
+.p-inputnumber .p-inputnumber-input {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.p-inputnumber-buttons-horizontal .p-inputnumber-input {
+  border-radius: 0 !important;
+  text-align: center !important;
+}
+
+.p-inputnumber-buttons-horizontal .p-inputnumber-button-down {
+  border-top-left-radius: 0.625rem !important;
+  border-bottom-left-radius: 0.625rem !important;
+  border-right: 0 !important;
+}
+
+.p-inputnumber-buttons-horizontal .p-inputnumber-button-up {
+  border-top-right-radius: 0.625rem !important;
+  border-bottom-right-radius: 0.625rem !important;
+  border-left: 0 !important;
+}
+
+.p-inputnumber-buttons-stacked .p-inputnumber-input {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+.p-inputnumber-buttons-stacked .p-inputnumber-button-group {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.p-inputnumber .p-inputnumber-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 1.875rem !important;
+  background: #f1f5f9 !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #475569 !important;
+  cursor: pointer !important;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease !important;
+}
+
+.dark .p-inputnumber .p-inputnumber-button {
+  background: #1e293b !important;
+  border-color: #1e293b !important;
+  color: #cbd5e1 !important;
+}
+
+.p-inputnumber .p-inputnumber-button:not(:disabled):hover {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.dark .p-inputnumber .p-inputnumber-button:not(:disabled):hover {
+  background: #334155 !important;
+  color: #ffffff !important;
+}
+
+.p-inputnumber-buttons-stacked .p-inputnumber-button-up {
+  border-top-right-radius: 0.625rem !important;
+  border-left: 0 !important;
+  border-bottom: 0 !important;
+  flex: 1 1 50% !important;
+}
+
+.p-inputnumber-buttons-stacked .p-inputnumber-button-down {
+  border-bottom-right-radius: 0.625rem !important;
+  border-left: 0 !important;
+  flex: 1 1 50% !important;
+}
+
+/* InputSwitch */
+.p-inputswitch {
+  position: relative !important;
+  display: inline-block !important;
+  width: 2.35rem !important;
+  height: 1.3rem !important;
+  flex-shrink: 0 !important;
+}
+
+.p-inputswitch .p-inputswitch-input {
+  appearance: none !important;
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  opacity: 0 !important;
+  z-index: 1 !important;
+  cursor: pointer !important;
+}
+
+.p-inputswitch .p-inputswitch-slider {
+  position: absolute !important;
+  inset: 0 !important;
+  background: #cbd5e1 !important;
+  border-radius: 9999px !important;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease !important;
+  cursor: pointer !important;
+}
+
+.dark .p-inputswitch .p-inputswitch-slider {
+  background: #334155 !important;
+}
+
+.p-inputswitch .p-inputswitch-slider:before {
+  content: '' !important;
+  position: absolute !important;
+  top: 50% !important;
+  left: 0.175rem !important;
+  width: 0.95rem !important;
+  height: 0.95rem !important;
+  margin-top: -0.475rem !important;
+  border-radius: 9999px !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25) !important;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.p-inputswitch.p-highlight .p-inputswitch-slider,
+.p-inputswitch.p-inputswitch-checked .p-inputswitch-slider {
+  background: #6366f1 !important;
+}
+
+.p-inputswitch.p-highlight .p-inputswitch-slider:before,
+.p-inputswitch.p-inputswitch-checked .p-inputswitch-slider:before {
+  transform: translateX(1.05rem) !important;
+}
+
+.p-inputswitch:not(.p-disabled):has(.p-inputswitch-input:focus-visible) .p-inputswitch-slider {
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35) !important;
+}
+
+/* Checkbox */
+.p-checkbox {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 1.05rem !important;
+  height: 1.05rem !important;
+  flex-shrink: 0 !important;
+  user-select: none !important;
+}
+
+.p-checkbox .p-checkbox-input {
+  appearance: none !important;
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  opacity: 0 !important;
+  z-index: 1 !important;
+  cursor: pointer !important;
+}
+
+.p-checkbox .p-checkbox-box {
+  width: 1.05rem !important;
+  height: 1.05rem !important;
+  border-radius: 0.3125rem !important;
+  border: 1.5px solid #cbd5e1 !important;
+  background: #ffffff !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease !important;
+}
+
+.dark .p-checkbox .p-checkbox-box {
+  border-color: #475569 !important;
+  background: #0f172a !important;
+}
+
+.p-checkbox.p-highlight .p-checkbox-box {
+  border-color: #6366f1 !important;
+  background: #6366f1 !important;
+}
+
+.p-checkbox .p-checkbox-box .p-checkbox-icon {
+  color: #ffffff !important;
+  width: 0.6875rem !important;
+  height: 0.6875rem !important;
+  font-size: 0.6875rem !important;
+}
+
+.p-checkbox:not(.p-disabled):has(.p-checkbox-input:hover) .p-checkbox-box {
+  border-color: #6366f1 !important;
+}
+
+.p-checkbox:not(.p-disabled):has(.p-checkbox-input:focus-visible) .p-checkbox-box {
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.3) !important;
+}
+
+/* Chips (Tags Input) */
+.p-chips {
+  display: flex !important;
+  width: 100%;
+}
+
+.p-chips .p-chips-multiple-container {
+  width: 100%;
+  min-height: 2.25rem !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 0.35rem !important;
+  padding: 0.3rem 0.55rem !important;
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 0.625rem !important;
+  cursor: text !important;
+  list-style: none !important;
+  margin: 0 !important;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease !important;
+}
+
+.dark .p-chips .p-chips-multiple-container {
+  background: #020617 !important;
+  border-color: #1e293b !important;
+}
+
+.p-chips:not(.p-disabled).p-focus .p-chips-multiple-container,
+.p-chips:not(.p-disabled):focus-within .p-chips-multiple-container {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2) !important;
+}
+
+.p-chips .p-chips-multiple-container .p-chips-token {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0.3rem !important;
+  padding: 0.15rem 0.5rem !important;
+  border-radius: 9999px !important;
+  font-size: 0.6875rem !important;
+  font-weight: 600 !important;
+  background: #eef2ff !important;
+  color: #4f46e5 !important;
+  border: 1px solid rgba(99, 102, 241, 0.25) !important;
+}
+
+.dark .p-chips .p-chips-multiple-container .p-chips-token {
+  background: rgba(99, 102, 241, 0.18) !important;
+  color: #a5b4fc !important;
+  border-color: rgba(99, 102, 241, 0.35) !important;
+}
+
+.p-chips .p-chips-multiple-container .p-chips-token .p-chips-token-icon {
+  cursor: pointer !important;
+  width: 0.75rem !important;
+  height: 0.75rem !important;
+  opacity: 0.75 !important;
+}
+
+.p-chips .p-chips-multiple-container .p-chips-token .p-chips-token-icon:hover {
+  opacity: 1 !important;
+  color: #f43f5e !important;
+}
+
+.p-chips .p-chips-multiple-container .p-chips-input-token {
+  flex: 1 1 6rem !important;
+  display: inline-flex !important;
+  padding: 0.1rem 0 !important;
+}
+
+.p-chips .p-chips-multiple-container .p-chips-input-token input {
+  width: 100% !important;
+  border: 0 none !important;
+  outline: none !important;
+  background: transparent !important;
+  font-size: 0.75rem !important;
+  color: #0f172a !important;
+  padding: 0 !important;
+}
+
+.dark .p-chips .p-chips-multiple-container .p-chips-input-token input {
+  color: #f1f5f9 !important;
+}
+
+.p-chips .p-chips-multiple-container .p-chips-input-token input::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* SelectButton */
+.p-selectbutton {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)) !important;
+  gap: 0.375rem !important;
+  width: 100%;
+}
+
+.p-selectbutton .p-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0.425rem 0.5rem !important;
+  border-radius: 0.5rem !important;
+  font-size: 0.75rem !important;
+  font-weight: 500 !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  color: #334155 !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+.dark .p-selectbutton .p-button {
+  border-color: #1e293b !important;
+  background: #0f172a !important;
+  color: #cbd5e1 !important;
+}
+
+.p-selectbutton .p-button:not(.p-highlight):not(.p-disabled):hover {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+
+.dark .p-selectbutton .p-button:not(.p-highlight):not(.p-disabled):hover {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+}
+
+.p-selectbutton .p-button.p-highlight {
+  background: #6366f1 !important;
+  border-color: #6366f1 !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 3px rgba(99, 102, 241, 0.25) !important;
+}
+
+/* Calendar input alignment with PrimeReact forms */
+.p-calendar .p-inputtext {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+/* Disabled States for Checkbox, InputSwitch, Dropdown */
+.p-checkbox.p-disabled,
+.p-checkbox.p-disabled .p-checkbox-input,
+.p-inputswitch.p-disabled,
+.p-inputswitch.p-disabled .p-inputswitch-input,
+.p-dropdown.p-disabled {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+}
