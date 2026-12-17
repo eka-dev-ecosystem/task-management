@@ -160,24 +160,27 @@ func (s *service) getToolDefinitions() []map[string]interface{} {
 	return []map[string]interface{}{
 		{
 			"name":        "create_idea_note",
-			"description": "Quickly record a new idea or thought into the personal scratchpad.",
+			"description": "Quickly record a new actionable idea or knowledge note into the personal scratchpad.",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"title":   map[string]interface{}{"type": "string", "description": "Idea title"},
-					"content": map[string]interface{}{"type": "string", "description": "Markdown or plain text content (use real newlines for line breaks)"},
-					"tags":    map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "Tags (e.g. bug, feature, explore)"},
-					"color":   map[string]interface{}{"type": "string", "description": "Card color label (default, blue, purple, green, amber, rose)"},
+					"title":     map[string]interface{}{"type": "string", "description": "Idea or note title"},
+					"content":   map[string]interface{}{"type": "string", "description": "Markdown or plain text content (use real newlines for line breaks)"},
+					"type":      map[string]interface{}{"type": "string", "enum": []string{"actionable", "knowledge"}, "description": "Note type: 'actionable' (default, can be converted to task) or 'knowledge' (reference/docs)"},
+					"is_pinned": map[string]interface{}{"type": "boolean", "description": "Pin note to top (default: false)"},
+					"tags":      map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "Tags (e.g. bug, feature, explore)"},
+					"color":     map[string]interface{}{"type": "string", "description": "Card color label (default, blue, purple, green, amber, rose)"},
 				},
 				"required": []string{"title"},
 			},
 		},
 		{
 			"name":        "list_idea_notes",
-			"description": "List existing idea notes from the user's scratchpad.",
+			"description": "List existing idea or knowledge notes from the user's scratchpad.",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
+					"type":   map[string]interface{}{"type": "string", "enum": []string{"actionable", "knowledge"}, "description": "Filter by note type ('actionable' or 'knowledge')"},
 					"search": map[string]interface{}{"type": "string", "description": "Search keyword in title or content"},
 					"tag":    map[string]interface{}{"type": "string", "description": "Filter by tag"},
 					"limit":  map[string]interface{}{"type": "number", "description": "Limit results (max 50)"},
@@ -520,14 +523,22 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 		title, _ := args["title"].(string)
 		rawContent, _ := args["content"].(string)
 		content := normalizeFlexText(rawContent)
+		noteType, _ := args["type"].(string)
+		noteType = strings.TrimSpace(strings.ToLower(noteType))
+		if noteType != "" && noteType != "actionable" && noteType != "knowledge" {
+			return nil, errors.New("invalid note type: must be 'actionable' or 'knowledge'")
+		}
+		isPinned, _ := args["is_pinned"].(bool)
 		color, _ := args["color"].(string)
 		tags := parseStringSlice(args["tags"])
 
 		res, err := s.noteService.Create(ctx, userID, note.CreateNoteRequest{
-			Title:   title,
-			Content: content,
-			Tags:    tags,
-			Color:   color,
+			Title:    title,
+			Content:  content,
+			Type:     noteType,
+			IsPinned: isPinned,
+			Tags:     tags,
+			Color:    color,
 		})
 		if err != nil {
 			return nil, err
@@ -538,11 +549,17 @@ func (s *service) callTool(ctx context.Context, userID string, name string, args
 		}, nil
 
 	case "list_idea_notes":
+		noteType, _ := args["type"].(string)
+		noteType = strings.TrimSpace(strings.ToLower(noteType))
+		if noteType != "" && noteType != "actionable" && noteType != "knowledge" {
+			return nil, errors.New("invalid note type: must be 'actionable' or 'knowledge'")
+		}
 		search, _ := args["search"].(string)
 		tag, _ := args["tag"].(string)
 		limit := parseInt(args["limit"], 30)
 
 		res, err := s.noteService.FindAll(ctx, userID, note.NoteFilter{
+			Type:   noteType,
 			Search: search,
 			Tag:    tag,
 			Limit:  limit,

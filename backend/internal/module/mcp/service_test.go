@@ -65,6 +65,22 @@ func (m *mockTokenRepository) ValidateToken(ctx context.Context, rawToken string
 
 type dummyNoteService struct {
 	note.Service
+	createFunc  func(ctx context.Context, userID string, req note.CreateNoteRequest) (*note.NoteResponse, error)
+	findAllFunc func(ctx context.Context, userID string, filter note.NoteFilter) ([]note.NoteResponse, error)
+}
+
+func (d *dummyNoteService) Create(ctx context.Context, userID string, req note.CreateNoteRequest) (*note.NoteResponse, error) {
+	if d.createFunc != nil {
+		return d.createFunc(ctx, userID, req)
+	}
+	return &note.NoteResponse{ID: 1, UserID: userID, Title: req.Title, Content: req.Content, Type: req.Type, IsPinned: req.IsPinned}, nil
+}
+
+func (d *dummyNoteService) FindAll(ctx context.Context, userID string, filter note.NoteFilter) ([]note.NoteResponse, error) {
+	if d.findAllFunc != nil {
+		return d.findAllFunc(ctx, userID, filter)
+	}
+	return []note.NoteResponse{}, nil
 }
 
 type dummyTaskService struct {
@@ -844,5 +860,89 @@ func TestMCPService_CommentTools(t *testing.T) {
 	})
 	if resolveResp.Error != nil || !capturedResolved {
 		t.Fatalf("resolve_task_comment failed: err=%v resolved=%v", resolveResp.Error, capturedResolved)
+	}
+}
+
+func TestMCPService_NoteTools(t *testing.T) {
+	ctx := context.Background()
+	testUserID := "user-uuid-notes"
+
+	tokenRepo := &mockTokenRepository{}
+	noteSvc := &dummyNoteService{}
+	taskSvc := &dummyTaskService{}
+	svc := NewService(tokenRepo, noteSvc, taskSvc, &mockTransactor{})
+
+	// 1. create_idea_note forwards type="knowledge" and is_pinned=true
+	var capturedCreate note.CreateNoteRequest
+	noteSvc.createFunc = func(ctx context.Context, userID string, req note.CreateNoteRequest) (*note.NoteResponse, error) {
+		capturedCreate = req
+		return &note.NoteResponse{
+			ID:       12,
+			UserID:   userID,
+			Title:    req.Title,
+			Content:  req.Content,
+			Type:     req.Type,
+			IsPinned: req.IsPinned,
+		}, nil
+	}
+	createResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     1,
+		Params: map[string]interface{}{
+			"name": "create_idea_note",
+			"arguments": map[string]interface{}{
+				"title":     "Architecture Doc",
+				"content":   "Notes here",
+				"type":      "knowledge",
+				"is_pinned": true,
+			},
+		},
+	})
+	if createResp.Error != nil {
+		t.Fatalf("create_idea_note failed: %v", createResp.Error)
+	}
+	if capturedCreate.Type != "knowledge" || !capturedCreate.IsPinned {
+		t.Fatalf("expected type='knowledge' and is_pinned=true, got %+v", capturedCreate)
+	}
+
+	// 2. create_idea_note rejects invalid type
+	invalidResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     2,
+		Params: map[string]interface{}{
+			"name": "create_idea_note",
+			"arguments": map[string]interface{}{
+				"title": "Bad Type",
+				"type":  "invalid",
+			},
+		},
+	})
+	if invalidToolRes, ok := invalidResp.Result.(MCPToolResult); !ok || !invalidToolRes.IsError {
+		t.Fatalf("expected MCPToolResult IsError=true for invalid note type, got %+v", invalidResp.Result)
+	}
+
+	// 3. list_idea_notes forwards type="knowledge"
+	var capturedFilter note.NoteFilter
+	noteSvc.findAllFunc = func(ctx context.Context, userID string, filter note.NoteFilter) ([]note.NoteResponse, error) {
+		capturedFilter = filter
+		return []note.NoteResponse{
+			{ID: 12, UserID: userID, Title: "Architecture Doc", Type: "knowledge", IsPinned: true},
+		}, nil
+	}
+	listResp := svc.HandleJSONRPC(ctx, testUserID, JSONRPCRequest{
+		Method: "tools/call",
+		ID:     3,
+		Params: map[string]interface{}{
+			"name": "list_idea_notes",
+			"arguments": map[string]interface{}{
+				"type": "knowledge",
+			},
+		},
+	})
+	if listResp.Error != nil {
+		t.Fatalf("list_idea_notes failed: %v", listResp.Error)
+	}
+	if capturedFilter.Type != "knowledge" {
+		t.Fatalf("expected filter type='knowledge', got %q", capturedFilter.Type)
 	}
 }

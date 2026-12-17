@@ -68,6 +68,9 @@ Determine the target `project_id` from the current workspace, active document pa
     ```
   - In the final response to the user, include a concise completion summary showing the task ID, title, and `done` status.
 
+### Step 4: Auto-Create Manual QA Task (UI-Only)
+- For feature or bugfix work that affects user-facing behavior, check for duplicates via `list_tasks` and automatically create 1 UI-only manual QA task (`status: "todo"`) following `.agents/rules/qa-testing-tasks.md` (step-by-step user flows, mid-flow seed data when needed, zero backend/API/DB/MCP tests for the user). Skip for docs-only or internal refactoring changes.
+
 ---
 
 ## 3. Communication Guidelines
