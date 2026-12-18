@@ -984,11 +984,16 @@ fun TaskFocusHorizonBanner(
 ) {
     if (focusTasks.isEmpty()) return
 
+    val isDark = isSystemInDarkTheme()
+    val bannerBg = if (isDark) Color(0xFFF59E0B).copy(alpha = 0.10f) else Color(0xFFFFFBEB)
+    val bannerBorder = if (isDark) Color(0xFFF59E0B).copy(alpha = 0.28f) else Color(0xFFFDE68A)
+    val accentText = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+
     Card(
             modifier = modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
-            border = BorderStroke(1.dp, Color(0xFFFDE68A))
+            colors = CardDefaults.cardColors(containerColor = bannerBg),
+            border = BorderStroke(1.dp, bannerBorder)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -1010,7 +1015,7 @@ fun TaskFocusHorizonBanner(
                             stringResource(R.string.focus_horizon_title),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFB45309),
+                            color = accentText,
                             letterSpacing = 0.5.sp
                     )
                 }
@@ -1019,7 +1024,7 @@ fun TaskFocusHorizonBanner(
                             stringResource(R.string.focus_horizon_count, focusTasks.size),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFB45309),
+                            color = accentText,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
@@ -1039,7 +1044,7 @@ fun TaskFocusHorizonBanner(
                                             .clickable { onTaskClick(task) },
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                            border = BorderStroke(1.dp, bannerBorder),
                             shadowElevation = 1.dp
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {

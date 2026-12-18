@@ -270,19 +270,20 @@ fun NoteScreen(viewModel: NoteViewModel) {
             }
 
             uiState.error?.let { err ->
+                val errorColor = MaterialTheme.colorScheme.error
                 Surface(
-                    color = Color.Red.copy(alpha = 0.12f),
+                    color = errorColor.copy(alpha = 0.12f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color.Red, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = errorColor, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(err, color = Color.Red, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(err, color = errorColor, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         IconButton(onClick = { viewModel.clearFeedback() }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = null, tint = Color.Red, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Close, contentDescription = null, tint = errorColor, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -432,7 +433,7 @@ fun NoteScreen(viewModel: NoteViewModel) {
                                                 onClick = { noteToDelete = note },
                                                 modifier = Modifier.size(32.dp)
                                             ) {
-                                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete), tint = Color.Red.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }
@@ -711,7 +712,7 @@ fun NoteScreen(viewModel: NoteViewModel) {
                         viewModel.deleteNote(note.id)
                         noteToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
                     Text(stringResource(R.string.delete), color = Color.White)
                 }

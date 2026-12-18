@@ -3,6 +3,7 @@ package cloud.eka_dev.task_hub.feature.task
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -357,6 +358,8 @@ private fun ReadSubtaskContent(
         color = if (subtask.isCompleted || subtask.isCancelled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
     )
 
+    val skipOrange = if (isSystemInDarkTheme()) Color(0xFFFB923C) else Color(0xFFEA580C)
+
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!subtask.isSkippable) {
             Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp)) {
@@ -375,7 +378,7 @@ private fun ReadSubtaskContent(
                     text = stringResource(R.string.subtask_skipped),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFEA580C),
+                    color = skipOrange,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
@@ -429,14 +432,14 @@ private fun ReadSubtaskContent(
                 Icon(
                     if (subtask.isCancelled) Icons.Default.Undo else Icons.Default.RemoveCircleOutline,
                     contentDescription = null,
-                    tint = if (subtask.isCancelled) BrandPrimary else Color(0xFFEA580C),
+                    tint = if (subtask.isCancelled) BrandPrimary else skipOrange,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = stringResource(if (subtask.isCancelled) R.string.unskip_subtask else R.string.skip_subtask),
                     fontSize = 12.sp,
-                    color = if (subtask.isCancelled) BrandPrimary else Color(0xFFEA580C)
+                    color = if (subtask.isCancelled) BrandPrimary else skipOrange
                 )
             }
         }
