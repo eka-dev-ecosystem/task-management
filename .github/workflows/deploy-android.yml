@@ -92,7 +92,11 @@ jobs:
           else
             BUILD_NAME="1.0.0"
           fi
-          BUILD_NUMBER="${{ github.run_number }}"
+          IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<< "${BUILD_NAME%%-*}"
+          V_MAJOR=${V_MAJOR:-1}
+          V_MINOR=${V_MINOR:-0}
+          V_PATCH=${V_PATCH:-0}
+          BUILD_NUMBER=$((10#$V_MAJOR * 10000 + 10#$V_MINOR * 100 + 10#$V_PATCH))
           TAG="android-v${BUILD_NAME}"
           echo "build_name=$BUILD_NAME" >> $GITHUB_OUTPUT
           echo "build_number=$BUILD_NUMBER" >> $GITHUB_OUTPUT
