@@ -134,6 +134,37 @@ textarea {
   animation: scaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Native <dialog> modal layout, scroll containment & backdrop */
+dialog.app-modal-dialog {
+  padding: 0;
+  margin: auto;
+  background: transparent;
+  border: none;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
+dialog.app-modal-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.app-modal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.app-modal-dialog::backdrop {
+  background-color: rgba(2, 6, 23, 0.55);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.dark dialog.app-modal-dialog::backdrop {
+  background-color: rgba(2, 6, 23, 0.78);
+}
+
 /* PrimeReact Dialog & ConfirmDialog styling */
 .p-dialog-mask {
   background-color: rgba(15, 23, 42, 0.45) !important;

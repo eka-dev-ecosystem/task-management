@@ -14,6 +14,7 @@ import { confirmDialog, FlexMarkdownEditor, FlexMarkdownView } from '@/component
 import { TaskReminderSection } from '@/features/reminder'
 import { SubtaskDetailPanel } from '@/features/tasks/SubtaskDetailPanel'
 import { TaskActivityTimeline } from '@/features/tasks/TaskActivityTimeline'
+import { TaskCommentModal } from '@/features/tasks/TaskCommentModal'
 import { TaskCommentsPanel } from '@/features/tasks/TaskCommentsPanel'
 import {
   getPriorityBadgeMeta,
@@ -299,6 +300,8 @@ export const TaskDetailModal: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'activities'>('details')
   const [commentSubtaskId, setCommentSubtaskId] = useState<number | null>(null)
+  const [isCommentModalOpen, setIsCommentModalOpen] = useState(false)
+  const [commentModalSubtaskId, setCommentModalSubtaskId] = useState<number | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [activeSubtaskId, setActiveSubtaskId] = useState<number | null>(null)
   const [isSubtaskEditing, setIsSubtaskEditing] = useState(false)
@@ -394,6 +397,8 @@ export const TaskDetailModal: React.FC = () => {
       setIsSubtaskEditing(false)
       setActiveTab('details')
       setCommentSubtaskId(null)
+      setIsCommentModalOpen(false)
+      setCommentModalSubtaskId(null)
       setIsAddSubtaskOpen(false)
       setIsLogProgressOpen(false)
       setNewSubtaskSkippable(true)
@@ -409,6 +414,8 @@ export const TaskDetailModal: React.FC = () => {
       setIsSubtaskEditing(false)
       setActiveTab('details')
       setCommentSubtaskId(null)
+      setIsCommentModalOpen(false)
+      setCommentModalSubtaskId(null)
       setIsAddSubtaskOpen(false)
       setIsLogProgressOpen(false)
       setNewProgressNote('')
@@ -498,11 +505,19 @@ export const TaskDetailModal: React.FC = () => {
     closeDrawer()
   }, [closeDrawer])
 
+  const openQuickCommentModal = useCallback((subtaskId: number | null = null) => {
+    setCommentModalSubtaskId(subtaskId)
+    setIsCommentModalOpen(true)
+  }, [])
+
   // Keyboard Escape listener: Subtask edit -> Subtask detail -> Task edit -> Close modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isDrawerOpen) {
-        if (document.querySelector('.p-confirm-dialog, .p-dropdown-panel, .p-datepicker')) {
+        if (
+          isCommentModalOpen ||
+          document.querySelector('dialog[open], .p-confirm-dialog, .p-dropdown-panel, .p-datepicker')
+        ) {
           return
         }
         if (activeSubtaskId !== null) {
@@ -520,7 +535,15 @@ export const TaskDetailModal: React.FC = () => {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isDrawerOpen, activeSubtaskId, isSubtaskEditing, isEditing, handleCancelEdit, handleClose])
+  }, [
+    isDrawerOpen,
+    isCommentModalOpen,
+    activeSubtaskId,
+    isSubtaskEditing,
+    isEditing,
+    handleCancelEdit,
+    handleClose
+  ])
 
   // Lock body scroll when modal is open
   useEffect(() => {
@@ -747,57 +770,53 @@ export const TaskDetailModal: React.FC = () => {
   const dueDateInfo = task.due_date ? getSmartDueDate(task.due_date, locale, t) : null
 
   return (
-    <div
-      onClick={handleClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm animate-fade-in overflow-y-auto"
-    >
-      {/* Modal Dialog Window */}
+    <>
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-5xl max-h-[92vh] sm:max-h-[88vh] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col text-slate-900 dark:text-slate-100 animate-scale-in overflow-hidden z-10"
+        onClick={handleClose}
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 md:p-6 bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm animate-fade-in overflow-y-auto"
       >
-        {hasActiveSubtask && activeSubtaskId !== null ? (
-          <SubtaskDetailPanel
-            taskId={task.id}
-            taskTitle={task.title}
-            subtasks={subtasksList}
-            activeSubtaskId={activeSubtaskId}
-            isRecurring={task.is_recurring ?? false}
-            isEditing={isSubtaskEditing}
-            onEditingChange={setIsSubtaskEditing}
-            onBack={() => {
-              setIsSubtaskEditing(false)
-              setActiveSubtaskId(null)
-            }}
-            onSelectSubtask={(id) => {
-              setIsSubtaskEditing(false)
-              setActiveSubtaskId(id)
-            }}
-            onToggleComplete={(st, checked) =>
-              toggleSubtaskMutation.mutate({
-                taskId: task.id,
-                subtaskId: st.id,
-                isCompleted: checked
-              })
-            }
-            onToggleCancel={(st, cancelled) =>
-              updateSubtaskMutation.mutateAsync({
-                taskId: task.id,
-                subtaskId: st.id,
-                isCancelled: cancelled
-              })
-            }
-            onDelete={handleDeleteSubtask}
-            onUpdate={(params) => updateSubtaskMutation.mutateAsync(params)}
-            openCommentsCount={openCommentsBySubtask[activeSubtaskId] || 0}
-            onOpenComments={() => {
-              setCommentSubtaskId(activeSubtaskId)
-              setIsSubtaskEditing(false)
-              setActiveSubtaskId(null)
-              setActiveTab('comments')
-            }}
-          />
-        ) : (
+        {/* Modal Dialog Window */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-5xl max-h-[92vh] sm:max-h-[88vh] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col text-slate-900 dark:text-slate-100 animate-scale-in overflow-hidden z-10"
+        >
+          {hasActiveSubtask && activeSubtaskId !== null ? (
+            <SubtaskDetailPanel
+              taskId={task.id}
+              taskTitle={task.title}
+              subtasks={subtasksList}
+              activeSubtaskId={activeSubtaskId}
+              isRecurring={task.is_recurring ?? false}
+              isEditing={isSubtaskEditing}
+              onEditingChange={setIsSubtaskEditing}
+              onBack={() => {
+                setIsSubtaskEditing(false)
+                setActiveSubtaskId(null)
+              }}
+              onSelectSubtask={(id) => {
+                setIsSubtaskEditing(false)
+                setActiveSubtaskId(id)
+              }}
+              onToggleComplete={(st, checked) =>
+                toggleSubtaskMutation.mutate({
+                  taskId: task.id,
+                  subtaskId: st.id,
+                  isCompleted: checked
+                })
+              }
+              onToggleCancel={(st, cancelled) =>
+                updateSubtaskMutation.mutateAsync({
+                  taskId: task.id,
+                  subtaskId: st.id,
+                  isCancelled: cancelled
+                })
+              }
+              onDelete={handleDeleteSubtask}
+              onUpdate={(params) => updateSubtaskMutation.mutateAsync(params)}
+              openCommentsCount={openCommentsBySubtask[activeSubtaskId] || 0}
+              onOpenComments={() => openQuickCommentModal(activeSubtaskId)}
+            />
+          ) : (
           <>
             {/* Modal Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 shrink-0">
@@ -1007,6 +1026,11 @@ export const TaskDetailModal: React.FC = () => {
                     subtasks={subtasksList}
                     initialSubtaskId={commentSubtaskId}
                     onClearInitialSubtask={() => setCommentSubtaskId(null)}
+                    onSelectSubtask={(subtaskId) => {
+                      setIsSubtaskEditing(false)
+                      setActiveSubtaskId(subtaskId)
+                      setActiveTab('details')
+                    }}
                   />
                 </div>
               ) : !isEditing && activeTab === 'activities' ? (
@@ -1144,10 +1168,7 @@ export const TaskDetailModal: React.FC = () => {
                               setIsSubtaskEditing(false)
                               setActiveSubtaskId(st.id)
                             }}
-                            onOpenComments={() => {
-                              setCommentSubtaskId(st.id)
-                              setActiveTab('comments')
-                            }}
+                            onOpenComments={() => openQuickCommentModal(st.id)}
                             openCommentsCount={openCommentsBySubtask[st.id] || 0}
                             onToggle={(checked) =>
                               toggleSubtaskMutation.mutate({
@@ -1798,6 +1819,21 @@ export const TaskDetailModal: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {activeTab !== 'comments' && (
+                      <button
+                        type="button"
+                        onClick={() => openQuickCommentModal(null)}
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <i className="pi pi-comment text-[11px]" />
+                        <span>{t('taskDrawer.quickCommentBtn')}</span>
+                        {totalOpenComments > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300">
+                            {totalOpenComments}
+                          </span>
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleClose}
@@ -1880,5 +1916,24 @@ export const TaskDetailModal: React.FC = () => {
         )}
       </div>
     </div>
+
+    <TaskCommentModal
+      isOpen={isCommentModalOpen}
+      taskId={task.id}
+      taskTitle={task.title}
+      subtasks={subtasksList}
+      initialSubtaskId={commentModalSubtaskId}
+      onClose={() => {
+        setIsCommentModalOpen(false)
+        setCommentModalSubtaskId(null)
+      }}
+      onOpenFullCommentsTab={(subtaskId) => {
+        setCommentSubtaskId(subtaskId)
+        setIsSubtaskEditing(false)
+        setActiveSubtaskId(null)
+        setActiveTab('comments')
+      }}
+    />
+  </>
   )
 }

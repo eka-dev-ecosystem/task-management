@@ -81,6 +81,7 @@ export const SubtaskDetailPanel: React.FC<SubtaskDetailPanelProps> = ({
   useEffect(() => {
     if (!subtask || isEditing) return
     const handleKey = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
       const target = e.target as HTMLElement | null
       const isTyping =
         target &&

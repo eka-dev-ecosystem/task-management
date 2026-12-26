@@ -2,6 +2,7 @@ import { Dropdown } from 'primereact/dropdown'
 import { InputTextarea } from 'primereact/inputtextarea'
 import React, { useEffect, useId, useMemo, useState } from 'react'
 
+import { getLocalizedErrorMessage } from '@/api'
 import { confirmDialog, FlexMarkdownView, TimelineSkeleton } from '@/components'
 import {
   useCreateTaskComment,
@@ -18,15 +19,26 @@ interface TaskCommentsPanelProps {
   subtasks: Subtask[]
   initialSubtaskId?: number | null
   onClearInitialSubtask?: () => void
+  scopedSubtaskId?: number | null
+  autoFocusInput?: boolean
+  dropdownAppendTo?: HTMLElement | 'self'
+  onRequestDeleteComment?: (comment: TaskComment) => void
+  onSelectSubtask?: (subtaskId: number) => void
 }
 
 type CommentFilter = 'all' | 'open' | 'resolved'
+type CommentScopeMode = 'subtask' | 'all'
 
 export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
   taskId,
   subtasks,
   initialSubtaskId = null,
-  onClearInitialSubtask
+  onClearInitialSubtask,
+  scopedSubtaskId = null,
+  autoFocusInput = false,
+  dropdownAppendTo,
+  onRequestDeleteComment,
+  onSelectSubtask
 }) => {
   const { t, locale } = useTranslation()
   const subtaskSelectId = useId()
@@ -40,15 +52,23 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
 
   const [newContent, setNewContent] = useState('')
   const [selectedSubtaskId, setSelectedSubtaskId] = useState<number | null>(initialSubtaskId)
+  const [scopeMode, setScopeMode] = useState<CommentScopeMode>(
+    scopedSubtaskId !== null ? 'subtask' : 'all'
+  )
   const [filter, setFilter] = useState<CommentFilter>('all')
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editingContent, setEditingContent] = useState('')
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   useEffect(() => {
     if (initialSubtaskId !== null) {
       setSelectedSubtaskId(initialSubtaskId)
     }
   }, [initialSubtaskId])
+
+  useEffect(() => {
+    setScopeMode(scopedSubtaskId !== null ? 'subtask' : 'all')
+  }, [scopedSubtaskId])
 
   const subtaskOptions = useMemo(
     () => [
@@ -61,31 +81,59 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
     [subtasks, t]
   )
 
-  const openCount = useMemo(() => comments.filter((c) => !c.is_resolved).length, [comments])
-  const resolvedCount = useMemo(() => comments.filter((c) => c.is_resolved).length, [comments])
+  const subtaskScopedCount = useMemo(
+    () =>
+      scopedSubtaskId !== null ? comments.filter((c) => c.subtask_id === scopedSubtaskId).length : 0,
+    [comments, scopedSubtaskId]
+  )
+
+  const scopedComments = useMemo(() => {
+    if (scopedSubtaskId !== null && scopeMode === 'subtask') {
+      return comments.filter((c) => c.subtask_id === scopedSubtaskId)
+    }
+    return comments
+  }, [comments, scopedSubtaskId, scopeMode])
+
+  const openCount = useMemo(
+    () => scopedComments.filter((c) => !c.is_resolved).length,
+    [scopedComments]
+  )
+  const resolvedCount = useMemo(
+    () => scopedComments.filter((c) => c.is_resolved).length,
+    [scopedComments]
+  )
 
   const filteredComments = useMemo(() => {
-    if (filter === 'open') return comments.filter((c) => !c.is_resolved)
-    if (filter === 'resolved') return comments.filter((c) => c.is_resolved)
-    return comments
-  }, [comments, filter])
+    if (filter === 'open') return scopedComments.filter((c) => !c.is_resolved)
+    if (filter === 'resolved') return scopedComments.filter((c) => c.is_resolved)
+    return scopedComments
+  }, [scopedComments, filter])
 
-  const handleSubmitNew = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newContent.trim()) return
-
-    await createMutation.mutateAsync({
-      taskId,
-      content: newContent.trim(),
-      subtaskId: selectedSubtaskId
-    })
-    setNewContent('')
-    if (onClearInitialSubtask) {
-      onClearInitialSubtask()
+  const submitNewComment = async () => {
+    if (!newContent.trim() || createMutation.isPending) return
+    setErrorMsg(null)
+    try {
+      await createMutation.mutateAsync({
+        taskId,
+        content: newContent.trim(),
+        subtaskId: selectedSubtaskId
+      })
+      setNewContent('')
+      if (scopedSubtaskId === null && onClearInitialSubtask) {
+        onClearInitialSubtask()
+      }
+    } catch (err) {
+      setErrorMsg(getLocalizedErrorMessage(err, t))
     }
   }
 
+  const handleSubmitNew = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await submitNewComment()
+  }
+
   const handleStartEdit = (comment: TaskComment) => {
+    setErrorMsg(null)
     setEditingId(comment.id)
     setEditingContent(comment.content)
   }
@@ -96,17 +144,26 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
   }
 
   const handleSaveEdit = async (commentId: number) => {
-    if (!editingContent.trim()) return
-    await updateMutation.mutateAsync({
-      taskId,
-      commentId,
-      content: editingContent.trim()
-    })
-    setEditingId(null)
-    setEditingContent('')
+    if (!editingContent.trim() || updateMutation.isPending) return
+    setErrorMsg(null)
+    try {
+      await updateMutation.mutateAsync({
+        taskId,
+        commentId,
+        content: editingContent.trim()
+      })
+      setEditingId(null)
+      setEditingContent('')
+    } catch (err) {
+      setErrorMsg(getLocalizedErrorMessage(err, t))
+    }
   }
 
   const handleDelete = (comment: TaskComment) => {
+    if (onRequestDeleteComment) {
+      onRequestDeleteComment(comment)
+      return
+    }
     confirmDialog({
       header: t('taskDrawer.deleteCommentConfirmHeader'),
       message: t('taskDrawer.deleteCommentConfirmMessage'),
@@ -138,8 +195,33 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
     })
   }
 
+  const emptyMessage =
+    scopedSubtaskId !== null && scopeMode === 'subtask' && scopedComments.length === 0
+      ? t('taskDrawer.commentModalSubtaskEmpty')
+      : comments.length === 0
+        ? t('taskDrawer.commentsEmpty')
+        : t('taskDrawer.commentsEmptyFiltered')
+
   return (
     <div className="space-y-4">
+      {errorMsg && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400"
+        >
+          <i className="pi pi-exclamation-circle text-sm mt-0.5 shrink-0" />
+          <span className="flex-1 font-medium leading-relaxed">{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            aria-label={t('common.close')}
+            className="text-rose-500/70 hover:text-rose-500 cursor-pointer"
+          >
+            <i className="pi pi-times text-xs" />
+          </button>
+        </div>
+      )}
+
       {/* New Comment Form */}
       <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/20 p-3.5 shadow-xs">
         <form onSubmit={handleSubmitNew} className="space-y-3">
@@ -165,7 +247,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                 showClear={selectedSubtaskId !== null}
                 filter={subtasks.length > 5}
                 placeholder={t('taskDrawer.noSubtaskLink')}
-                appendTo={document.body}
+                appendTo={dropdownAppendTo ?? document.body}
                 className="w-full"
               />
             </div>
@@ -179,13 +261,23 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
               id={commentInputId}
               rows={3}
               autoResize
+              autoFocus={autoFocusInput}
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault()
+                  void submitNewComment()
+                }
+              }}
               placeholder={t('taskDrawer.commentPlaceholder')}
             />
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] text-slate-400 dark:text-slate-500">
+              {t('taskDrawer.commentShortcutHint')}
+            </span>
             <button
               type="submit"
               disabled={createMutation.isPending || !newContent.trim()}
@@ -205,6 +297,34 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
           </div>
         </form>
       </div>
+
+      {/* Subtask Scope Toggle (when opened scoped to a specific subtask) */}
+      {scopedSubtaskId !== null && (
+        <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/80 p-0.5 text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={() => setScopeMode('subtask')}
+            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+              scopeMode === 'subtask'
+                ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 font-semibold shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            {t('taskDrawer.commentModalScopeSubtask')} ({subtaskScopedCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setScopeMode('all')}
+            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+              scopeMode === 'all'
+                ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 font-semibold shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            {t('taskDrawer.commentModalScopeAll')} ({comments.length})
+          </button>
+        </div>
+      )}
 
       {/* Filter & Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -227,7 +347,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            {t('taskDrawer.filterAllComments')} ({comments.length})
+            {t('taskDrawer.filterAllComments')} ({scopedComments.length})
           </button>
           <button
             type="button"
@@ -262,11 +382,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
       ) : filteredComments.length === 0 ? (
         <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30">
           <i className="pi pi-comments text-2xl text-slate-300 dark:text-slate-600 mb-2" />
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {comments.length === 0
-              ? t('taskDrawer.commentsEmpty')
-              : t('taskDrawer.commentsEmptyFiltered')}
-          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{emptyMessage}</p>
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -289,12 +405,22 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    {linkedSubtaskLabel && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 max-w-[260px] truncate">
-                        <i className="pi pi-check-square text-[9px] shrink-0" />
-                        <span className="truncate">{linkedSubtaskLabel}</span>
-                      </span>
-                    )}
+                    {linkedSubtaskLabel &&
+                      (onSelectSubtask && comment.subtask_id ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectSubtask(comment.subtask_id!)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 max-w-[260px] truncate transition-colors cursor-pointer"
+                        >
+                          <i className="pi pi-check-square text-[9px] shrink-0" />
+                          <span className="truncate">{linkedSubtaskLabel}</span>
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 max-w-[260px] truncate">
+                          <i className="pi pi-check-square text-[9px] shrink-0" />
+                          <span className="truncate">{linkedSubtaskLabel}</span>
+                        </span>
+                      ))}
                     {comment.is_resolved && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
                         <i className="pi pi-check-circle text-[9px]" />
@@ -366,6 +492,12 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                       autoFocus
                       value={editingContent}
                       onChange={(e) => setEditingContent(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault()
+                          void handleSaveEdit(comment.id)
+                        }
+                      }}
                     />
                     <div className="flex justify-end gap-1.5">
                       <button
@@ -378,7 +510,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                       <button
                         type="button"
                         disabled={updateMutation.isPending || !editingContent.trim()}
-                        onClick={() => handleSaveEdit(comment.id)}
+                        onClick={() => void handleSaveEdit(comment.id)}
                         className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
                       >
                         {t('common.save')}
