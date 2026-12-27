@@ -2,17 +2,36 @@ import SwiftUI
 import AuthenticationServices
 import GoogleSignIn
 
+public enum AuthMode: String, CaseIterable {
+    case signIn
+    case register
+    case resetPassword
+}
+
 @MainActor
 @Observable
 public final class AuthViewModel {
+    public var mode: AuthMode = .signIn
+    public var name: String = ""
+    public var email: String = ""
+    public var password: String = ""
+    public var pin: String = ""
+    public var showPassword: Bool = false
+
     public var isLoading = false
+    public var isEmailLoading = false
+    public var isSendingPin = false
     public var isAppleLoading = false
     public var isGoogleLoading = false
+    public var pinCooldownSeconds = 0
+    public var infoMessage: String?
+    public var successMessage: String?
     public var errorMessage: String?
     public var isAuthenticated = false
 
     private let apiClient = APIClient.shared
     private let keychain = KeychainManager.shared
+    private var cooldownTask: Task<Void, Never>?
 
     public init() {
         checkSession()
@@ -32,6 +51,165 @@ public final class AuthViewModel {
         }
     }
 
+    public func switchMode(_ newMode: AuthMode) {
+        mode = newMode
+        errorMessage = nil
+        infoMessage = nil
+        successMessage = nil
+        password = ""
+        pin = ""
+        showPassword = false
+    }
+
+    private func isValidEmail(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let atIdx = trimmed.firstIndex(of: "@") else { return false }
+        let local = trimmed[..<atIdx]
+        let domain = trimmed[trimmed.index(after: atIdx)...]
+        return !local.isEmpty && domain.contains(".") && !domain.hasPrefix(".") && !domain.hasSuffix(".")
+    }
+
+    private func startCooldown(seconds: Int) {
+        cooldownTask?.cancel()
+        pinCooldownSeconds = max(seconds, 0)
+        cooldownTask = Task { [weak self] in
+            while let self = self, self.pinCooldownSeconds > 0, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if !Task.isCancelled && self.pinCooldownSeconds > 0 {
+                    self.pinCooldownSeconds -= 1
+                }
+            }
+        }
+    }
+
+    public func handleSendPin() {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        errorMessage = nil
+        successMessage = nil
+        guard isValidEmail(cleanEmail) else {
+            errorMessage = L10n.Auth.validationEmail
+            return
+        }
+
+        let purpose = mode == .register ? "register" : "reset_password"
+        isSendingPin = true
+        Task {
+            do {
+                let res = try await apiClient.sendVerificationPin(
+                    req: SendPinRequest(email: cleanEmail, purpose: purpose)
+                )
+                startCooldown(seconds: res.cooldownSeconds)
+                infoMessage = L10n.Auth.pinSentNotice(email: cleanEmail)
+            } catch {
+                if !error.isTaskOrURLCancelled {
+                    errorMessage = L10n.Errors.message(for: error)
+                }
+            }
+            isSendingPin = false
+        }
+    }
+
+    public func handleEmailSubmit() {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        errorMessage = nil
+        successMessage = nil
+
+        guard isValidEmail(cleanEmail) else {
+            errorMessage = L10n.Auth.validationEmail
+            return
+        }
+
+        switch mode {
+        case .signIn:
+            guard !password.isEmpty else {
+                errorMessage = L10n.Auth.validationPassword
+                return
+            }
+            isEmailLoading = true
+            isLoading = true
+            Task {
+                do {
+                    _ = try await apiClient.login(req: LoginRequest(email: cleanEmail, password: password))
+                    self.isAuthenticated = true
+                    self.password = ""
+                    await PushNotificationManager.shared.registerDeviceTokenWithBackend()
+                } catch {
+                    if !error.isTaskOrURLCancelled {
+                        self.errorMessage = L10n.Errors.message(for: error)
+                    }
+                }
+                self.isEmailLoading = false
+                self.isLoading = false
+            }
+
+        case .register:
+            let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard cleanName.count >= 3 else {
+                errorMessage = L10n.Auth.validationName
+                return
+            }
+            let cleanPin = pin.filter(\.isNumber)
+            guard cleanPin.count == 6 else {
+                errorMessage = L10n.Auth.validationPin
+                return
+            }
+            guard password.count >= 8 && password.count <= 72 else {
+                errorMessage = L10n.Auth.validationPassword
+                return
+            }
+            isEmailLoading = true
+            isLoading = true
+            Task {
+                do {
+                    _ = try await apiClient.register(
+                        req: RegisterRequest(name: cleanName, email: cleanEmail, password: password, pin: cleanPin)
+                    )
+                    self.isAuthenticated = true
+                    self.password = ""
+                    self.pin = ""
+                    await PushNotificationManager.shared.registerDeviceTokenWithBackend()
+                } catch {
+                    if !error.isTaskOrURLCancelled {
+                        self.errorMessage = L10n.Errors.message(for: error)
+                    }
+                }
+                self.isEmailLoading = false
+                self.isLoading = false
+            }
+
+        case .resetPassword:
+            let cleanPin = pin.filter(\.isNumber)
+            guard cleanPin.count == 6 else {
+                errorMessage = L10n.Auth.validationPin
+                return
+            }
+            guard password.count >= 8 && password.count <= 72 else {
+                errorMessage = L10n.Auth.validationPassword
+                return
+            }
+            isEmailLoading = true
+            isLoading = true
+            Task {
+                do {
+                    try await apiClient.resetPassword(
+                        req: ResetPasswordRequest(email: cleanEmail, pin: cleanPin, newPassword: password)
+                    )
+                    self.mode = .signIn
+                    self.password = ""
+                    self.pin = ""
+                    self.infoMessage = nil
+                    self.successMessage = L10n.Auth.resetSuccess
+                } catch {
+                    if !error.isTaskOrURLCancelled {
+                        self.errorMessage = L10n.Errors.message(for: error)
+                    }
+                }
+                self.isEmailLoading = false
+                self.isLoading = false
+            }
+        }
+    }
+
     public func checkSession() {
         if let token = keychain.get(key: "access_token") ?? SharedWidgetDataManager.shared.getAuthToken() {
             isAuthenticated = true
@@ -41,7 +219,6 @@ public final class AuthViewModel {
                 await PushNotificationManager.shared.registerDeviceTokenWithBackend()
             }
         } else if (keychain.get(key: "refresh_token") ?? SharedWidgetDataManager.shared.getRefreshToken()) != nil {
-            // Refresh token exists: keep user authenticated and validate/refresh in background
             isAuthenticated = true
             AppLogger.info("Refresh token found, validating session in background...", category: .auth)
             Task {
@@ -143,7 +320,6 @@ public final class AuthViewModel {
 
                 if let error = error {
                     let nsError = error as NSError
-                    // GIDSignInErrorCodeCanceled = -5
                     if nsError.code != -5 {
                         AppLogger.error("Google Sign-In presented error", error: error, category: .auth)
                         self.errorMessage = L10n.Errors.message(for: error)
@@ -198,6 +374,7 @@ public final class AuthViewModel {
     }
 
     public func signOut(withMessage message: String? = nil) {
+        cooldownTask?.cancel()
         GIDSignIn.sharedInstance.signOut()
         keychain.clearAll()
         SharedWidgetDataManager.shared.clearAllTokens()

@@ -2,8 +2,10 @@ package authmodule
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -18,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang/config"
 	"golang/database"
@@ -25,25 +28,57 @@ import (
 	"golang/pkg/constants"
 	"golang/pkg/errors"
 	"golang/pkg/logging"
+	"golang/pkg/notification"
 	"golang/pkg/storage"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	pinTTL         = 10 * time.Minute
+	pinCooldown    = 60 * time.Second
+	pinMaxAttempts = 5
 )
 
 // AuthService contains the authentication business logic.
 type AuthService struct {
-	db         *database.PostgresDB
-	jwtService *auth.JWTService
-	cfg        *config.Config
-	storage    storage.Storage
+	db          *database.PostgresDB
+	jwtService  *auth.JWTService
+	cfg         *config.Config
+	storage     storage.Storage
+	emailSender notification.EmailSender
 }
 
 // NewAuthService builds the auth service.
-func NewAuthService(db *database.PostgresDB, jwtService *auth.JWTService, cfg *config.Config, stor storage.Storage) *AuthService {
-	return &AuthService{db: db, jwtService: jwtService, cfg: cfg, storage: stor}
+func NewAuthService(db *database.PostgresDB, jwtService *auth.JWTService, cfg *config.Config, stor storage.Storage, emailSender notification.EmailSender) *AuthService {
+	return &AuthService{db: db, jwtService: jwtService, cfg: cfg, storage: stor, emailSender: emailSender}
+}
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+func generateSixDigitPin() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%06d", n.Int64()), nil
+}
+
+func hashVerificationPin(email, purpose, pin string) string {
+	raw := normalizeEmail(email) + ":" + strings.ToLower(strings.TrimSpace(purpose)) + ":" + strings.TrimSpace(pin)
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func verifyPinHash(storedHash, email, purpose, pin string) bool {
+	expected := hashVerificationPin(email, purpose, pin)
+	return subtle.ConstantTimeCompare([]byte(storedHash), []byte(expected)) == 1
 }
 
 type authUser struct {
@@ -105,29 +140,252 @@ func (s *AuthService) saveRefreshToken(userID, refreshToken string, expiresAt ti
 	return err
 }
 
-// Register creates a user and returns the auth response.
+// SendVerificationPin generates and emails a 6-digit PIN for registration or password reset.
+func (s *AuthService) SendVerificationPin(ctx context.Context, req *SendPinRequest) (*SendPinResponse, error) {
+	email := normalizeEmail(req.Email)
+	purpose := strings.ToLower(strings.TrimSpace(req.Purpose))
+	resp := &SendPinResponse{
+		ExpiresInSeconds: int(pinTTL.Seconds()),
+		CooldownSeconds:  int(pinCooldown.Seconds()),
+	}
+
+	// Validate account state before checking cooldown so duplicate registrations fail immediately with 409.
+	switch purpose {
+	case PinPurposeRegister:
+		var exists bool
+		if err := s.db.DB.Get(&exists, "SELECT EXISTS(SELECT 1 FROM users WHERE LOWER(email) = $1)", email); err != nil {
+			return nil, errors.DatabaseError("Failed to check email availability", err)
+		}
+		if exists {
+			return nil, errors.ConflictWithCode("Email is already registered", constants.CodeEmailAlreadyExists)
+		}
+	case PinPurposeResetPassword:
+		var isActive bool
+		err := s.db.DB.Get(&isActive, "SELECT is_active FROM users WHERE LOWER(email) = $1", email)
+		if stderrors.Is(err, sql.ErrNoRows) || (err == nil && !isActive) {
+			// Anti-enumeration: return success without creating a PIN or sending an email
+			return resp, nil
+		}
+		if err != nil {
+			return nil, errors.DatabaseError("Failed to lookup user", err)
+		}
+	default:
+		return nil, errors.BadRequestWithCode("Invalid verification purpose", constants.CodeBadRequest)
+	}
+
+	// Enforce resend cooldown for the same email + purpose
+	var lastCreated time.Time
+	err := s.db.DB.Get(
+		&lastCreated,
+		`SELECT created_at FROM email_verification_pins
+		 WHERE LOWER(email) = $1 AND purpose = $2
+		 ORDER BY created_at DESC LIMIT 1`,
+		email, purpose,
+	)
+	if err == nil && time.Since(lastCreated) < pinCooldown {
+		return nil, errors.NewAppError(
+			"Please wait before requesting another verification PIN",
+			constants.CodePinCooldownActive,
+			429,
+			nil,
+		)
+	} else if err != nil && !stderrors.Is(err, sql.ErrNoRows) {
+		return nil, errors.DatabaseError("Failed to check PIN cooldown", err)
+	}
+
+	pin, err := generateSixDigitPin()
+	if err != nil {
+		return nil, errors.InternalError("Failed to generate verification PIN", err)
+	}
+	pinHash := hashVerificationPin(email, purpose, pin)
+	expiresAt := time.Now().Add(pinTTL)
+
+	pinID, err := database.Transact(s.db, func(tx *sqlx.Tx) (int64, error) {
+		if _, err := tx.Exec(
+			`UPDATE email_verification_pins SET used_at = NOW()
+			 WHERE LOWER(email) = $1 AND purpose = $2 AND used_at IS NULL`,
+			email, purpose,
+		); err != nil {
+			return 0, errors.DatabaseError("Failed to invalidate previous verification PINs", err)
+		}
+
+		var id int64
+		if err := tx.QueryRowx(
+			`INSERT INTO email_verification_pins (email, purpose, pin_hash, attempts, max_attempts, expires_at, created_at)
+			 VALUES ($1, $2, $3, 0, $4, $5, NOW())
+			 RETURNING id`,
+			email, purpose, pinHash, pinMaxAttempts, expiresAt,
+		).Scan(&id); err != nil {
+			return 0, errors.DatabaseError("Failed to store verification PIN", err)
+		}
+		return id, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var sendErr error
+	if s.emailSender == nil {
+		sendErr = notification.ErrEmailNotConfigured
+	} else {
+		sendErr = s.emailSender.SendVerificationPinEmail(ctx, email, pin, purpose)
+	}
+
+	if sendErr != nil {
+		if stderrors.Is(sendErr, notification.ErrEmailNotConfigured) {
+			if s.cfg != nil && s.cfg.IsProduction() {
+				_, _ = s.db.DB.Exec("DELETE FROM email_verification_pins WHERE id = $1", pinID)
+				return nil, errors.NewAppError(
+					"Email verification service is not configured",
+					constants.CodeEmailServiceNotConfigured,
+					503,
+					sendErr,
+				)
+			}
+			logging.Warn("dev verification pin generated (Resend not configured)",
+				slog.String("email", email),
+				slog.String("purpose", purpose),
+				slog.String("dev_pin", pin),
+			)
+			return resp, nil
+		}
+
+		_, _ = s.db.DB.Exec("DELETE FROM email_verification_pins WHERE id = $1", pinID)
+		return nil, errors.NewAppError(
+			"Failed to send verification email",
+			constants.CodeServiceError,
+			503,
+			sendErr,
+		)
+	}
+
+	return resp, nil
+}
+
+// consumeVerificationPinTx validates and marks the latest unused PIN as consumed inside tx.
+// Returns a non-nil *errors.AppError when verification fails; callers MUST commit tx (return nil error from WithTransaction)
+// so failed attempts and expirations are persisted atomically without deadlocking on the FOR UPDATE row lock.
+func (s *AuthService) consumeVerificationPinTx(tx *sqlx.Tx, email, purpose, pin string) (appErr *errors.AppError, dbErr error) {
+	var row struct {
+		ID          int64     `db:"id"`
+		PinHash     string    `db:"pin_hash"`
+		Attempts    int       `db:"attempts"`
+		MaxAttempts int       `db:"max_attempts"`
+		ExpiresAt   time.Time `db:"expires_at"`
+	}
+	err := tx.Get(
+		&row,
+		`SELECT id, pin_hash, attempts, max_attempts, expires_at
+		 FROM email_verification_pins
+		 WHERE LOWER(email) = $1 AND purpose = $2 AND used_at IS NULL
+		 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+		email, purpose,
+	)
+	if err != nil {
+		if stderrors.Is(err, sql.ErrNoRows) {
+			return errors.BadRequestWithCode("Invalid or missing verification PIN", constants.CodeInvalidVerificationPin), nil
+		}
+		return nil, errors.DatabaseError("Failed to verify PIN", err)
+	}
+
+	if time.Now().After(row.ExpiresAt) {
+		if _, updErr := tx.Exec("UPDATE email_verification_pins SET used_at = NOW() WHERE id = $1", row.ID); updErr != nil {
+			return nil, errors.DatabaseError("Failed to expire verification PIN", updErr)
+		}
+		return errors.BadRequestWithCode("Verification PIN has expired. Please request a new PIN.", constants.CodeVerificationPinExpired), nil
+	}
+
+	if row.Attempts >= row.MaxAttempts {
+		return errors.NewAppError(
+			"Too many failed verification attempts. Please request a new PIN.",
+			constants.CodePinMaxAttemptsExceeded,
+			429,
+			nil,
+		), nil
+	}
+
+	if !verifyPinHash(row.PinHash, email, purpose, pin) {
+		if _, updErr := tx.Exec(
+			`UPDATE email_verification_pins
+			 SET attempts = attempts + 1,
+			     used_at = CASE WHEN attempts + 1 >= max_attempts THEN NOW() ELSE used_at END
+			 WHERE id = $1`,
+			row.ID,
+		); updErr != nil {
+			return nil, errors.DatabaseError("Failed to record failed PIN attempt", updErr)
+		}
+		if row.Attempts+1 >= row.MaxAttempts {
+			return errors.NewAppError(
+				"Too many failed verification attempts. Please request a new PIN.",
+				constants.CodePinMaxAttemptsExceeded,
+				429,
+				nil,
+			), nil
+		}
+		return errors.BadRequestWithCode("Invalid verification PIN", constants.CodeInvalidVerificationPin), nil
+	}
+
+	if _, err := tx.Exec("UPDATE email_verification_pins SET used_at = NOW() WHERE id = $1", row.ID); err != nil {
+		return nil, errors.DatabaseError("Failed to consume verification PIN", err)
+	}
+	return nil, nil
+}
+
+// Register verifies the email PIN, creates a user, and returns the auth response.
 func (s *AuthService) Register(req *RegisterRequest) (*AuthResponse, error) {
+	email := normalizeEmail(req.Email)
+	name := strings.TrimSpace(req.Name)
+	if utf8.RuneCountInString(name) < 3 {
+		return nil, errors.ValidationError("Name must be at least 3 characters")
+	}
+
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, errors.InternalError("Failed to hash password", err)
 	}
 
+	var pinErr *errors.AppError
 	user, err := database.Transact(s.db, func(tx *sqlx.Tx) (*authUser, error) {
+		var exists bool
+		if err := tx.Get(&exists, "SELECT EXISTS(SELECT 1 FROM users WHERE LOWER(email) = $1)", email); err != nil {
+			return nil, errors.DatabaseError("Failed to check email availability", err)
+		}
+		if exists {
+			return nil, errors.ConflictWithCode("Email is already registered", constants.CodeEmailAlreadyExists)
+		}
+
+		pErr, dbErr := s.consumeVerificationPinTx(tx, email, PinPurposeRegister, req.Pin)
+		if dbErr != nil {
+			return nil, dbErr
+		}
+		if pErr != nil {
+			pinErr = pErr
+			return nil, nil
+		}
+
 		uid := uuid.New().String()
+		avatarURL := "https://api.dicebear.com/7.x/bottts/svg?seed=" + uid
 		var u authUser
 		err := tx.QueryRowx(
-			`INSERT INTO users (id, name, email, password, is_active, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, TRUE, NOW(), NOW())
-			 RETURNING id, name, email, created_at`,
-			uid, req.Name, req.Email, string(hashedPassword),
+			`INSERT INTO users (id, name, email, password, avatar_url, auth_provider, is_active, timezone, due_date_warning_threshold, email_notifications_enabled, last_login, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, 'email', TRUE, 'Asia/Jakarta', 1440, TRUE, NOW(), NOW(), NOW())
+			 RETURNING id, name, email, password, avatar_url, auth_provider, google_id, apple_id, timezone, due_date_warning_threshold, email_notifications_enabled, is_active, created_at`,
+			uid, name, email, string(hashedPassword), avatarURL,
 		).StructScan(&u)
 		if err != nil {
+			var pqErr *pq.Error
+			if stderrors.As(err, &pqErr) && pqErr.Code == "23505" {
+				return nil, errors.ConflictWithCode("Email is already registered", constants.CodeEmailAlreadyExists)
+			}
 			return nil, errors.ParseDatabaseError(err)
 		}
 		return &u, nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if pinErr != nil {
+		return nil, pinErr
 	}
 
 	tokens, err := s.jwtService.GenerateTokenPair(user.ID, user.Email)
@@ -142,26 +400,18 @@ func (s *AuthService) Register(req *RegisterRequest) (*AuthResponse, error) {
 	_ = s.saveRefreshToken(user.ID, tokens.RefreshToken, time.Now().Add(time.Duration(refreshDuration)*time.Hour))
 
 	return &AuthResponse{
-		User: UserPayload{
-			ID:                        user.ID,
-			Name:                      user.Name,
-			Email:                     user.Email,
-			HasPassword:               true,
-			Timezone:                  "Asia/Jakarta",
-			DueDateWarningThreshold:   1440,
-			EmailNotificationsEnabled: true,
-			CreatedAt:                 derefTime(user.CreatedAt),
-		},
+		User:   user.toPayload(),
 		Tokens: newTokenPair(tokens),
 	}, nil
 }
 
 // Login validates credentials and issues a token pair.
 func (s *AuthService) Login(req *LoginRequest) (*AuthResponse, error) {
+	email := normalizeEmail(req.Email)
 	var u authUser
 	err := s.db.DB.Get(&u,
-		"SELECT id, name, email, password, avatar_url, auth_provider, google_id, apple_id, timezone, due_date_warning_threshold, email_notifications_enabled, is_active, created_at FROM users WHERE email = $1",
-		req.Email)
+		"SELECT id, name, email, password, avatar_url, auth_provider, google_id, apple_id, timezone, due_date_warning_threshold, email_notifications_enabled, is_active, created_at FROM users WHERE LOWER(email) = $1",
+		email)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
 			return nil, errors.UnauthorizedWithCode("Invalid email or password", constants.CodeInvalidCredentials)
@@ -171,9 +421,11 @@ func (s *AuthService) Login(req *LoginRequest) (*AuthResponse, error) {
 	if !u.IsActive {
 		return nil, errors.ForbiddenWithCode("Account is deactivated", constants.CodeAccountDeactivated)
 	}
-	if u.Password == nil || bcrypt.CompareHashAndPassword([]byte(*u.Password), []byte(req.Password)) != nil {
+	if u.Password == nil || *u.Password == "" || bcrypt.CompareHashAndPassword([]byte(*u.Password), []byte(req.Password)) != nil {
 		return nil, errors.UnauthorizedWithCode("Invalid email or password", constants.CodeInvalidCredentials)
 	}
+
+	_, _ = s.db.DB.Exec("UPDATE users SET last_login = NOW() WHERE id = $1", u.ID)
 
 	tokens, err := s.jwtService.GenerateTokenPair(u.ID, u.Email)
 	if err != nil {
@@ -190,6 +442,68 @@ func (s *AuthService) Login(req *LoginRequest) (*AuthResponse, error) {
 		User:   u.toPayload(),
 		Tokens: newTokenPair(tokens),
 	}, nil
+}
+
+// ResetPassword verifies the reset_password PIN, updates the user's password, and revokes all existing sessions.
+func (s *AuthService) ResetPassword(req *ResetPasswordRequest) error {
+	email := normalizeEmail(req.Email)
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.InternalError("Failed to hash password", err)
+	}
+
+	var pinErr *errors.AppError
+	userID, err := database.Transact(s.db, func(tx *sqlx.Tx) (string, error) {
+		var u struct {
+			ID       string `db:"id"`
+			IsActive bool   `db:"is_active"`
+		}
+		if err := tx.Get(&u, "SELECT id, is_active FROM users WHERE LOWER(email) = $1 FOR UPDATE", email); err != nil {
+			if stderrors.Is(err, sql.ErrNoRows) {
+				return "", errors.BadRequestWithCode("Invalid verification PIN", constants.CodeInvalidVerificationPin)
+			}
+			return "", errors.DatabaseError("Failed to fetch user", err)
+		}
+		if !u.IsActive {
+			return "", errors.ForbiddenWithCode("Account is deactivated", constants.CodeAccountDeactivated)
+		}
+
+		pErr, dbErr := s.consumeVerificationPinTx(tx, email, PinPurposeResetPassword, req.Pin)
+		if dbErr != nil {
+			return "", dbErr
+		}
+		if pErr != nil {
+			pinErr = pErr
+			return "", nil
+		}
+
+		if _, err := tx.Exec("UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2", string(hashedPassword), u.ID); err != nil {
+			return "", errors.DatabaseError("Failed to update password", err)
+		}
+
+		// Hard-delete refresh tokens so they are rejected immediately without triggering the rotation grace period.
+		if _, err := tx.Exec("DELETE FROM refresh_tokens WHERE user_id = $1", u.ID); err != nil {
+			return "", errors.DatabaseError("Failed to revoke existing sessions", err)
+		}
+
+		return u.ID, nil
+	})
+	if err != nil {
+		return err
+	}
+	if pinErr != nil {
+		return pinErr
+	}
+
+	if s.jwtService != nil {
+		if revokeErr := s.jwtService.RevokeAllUserTokens(userID); revokeErr != nil {
+			logging.Warn("failed to revoke tokens after password reset",
+				slog.String("user_id", userID), logging.Err(revokeErr))
+		}
+	}
+
+	return nil
 }
 
 // RefreshToken exchanges a refresh token for a new pair or rotates if <= 48 hours remaining.
@@ -670,6 +984,7 @@ func (s *AuthService) OAuthLogin(req *OAuthLoginRequest) (*AuthResponse, error) 
 		return nil, errors.BadRequestWithCode("Unsupported OAuth provider: "+provider, constants.CodeOAuthProviderInvalid)
 	}
 
+	email = normalizeEmail(email)
 	if email == "" {
 		return nil, errors.BadRequestWithCode("Email is required for OAuth login", constants.CodeOAuthEmailRequired)
 	}
@@ -701,7 +1016,7 @@ func (s *AuthService) OAuthLogin(req *OAuthLoginRequest) (*AuthResponse, error) 
 
 	// 2. If not matched by provider ID, fallback to email lookup
 	if !found && email != "" {
-		err = s.db.DB.Get(&user, "SELECT id, name, email, password, avatar_url, auth_provider, google_id, apple_id, timezone, due_date_warning_threshold, email_notifications_enabled, is_active, created_at FROM users WHERE email = $1", email)
+		err = s.db.DB.Get(&user, "SELECT id, name, email, password, avatar_url, auth_provider, google_id, apple_id, timezone, due_date_warning_threshold, email_notifications_enabled, is_active, created_at FROM users WHERE LOWER(email) = $1", email)
 		if err == nil {
 			found = true
 		} else if !stderrors.Is(err, sql.ErrNoRows) {
@@ -766,16 +1081,20 @@ func (s *AuthService) OAuthLogin(req *OAuthLoginRequest) (*AuthResponse, error) 
 	}, nil
 }
 
-// DevLogin logs in or creates a development test user.
+// DevLogin logs in or creates a development test user (disabled in production).
 func (s *AuthService) DevLogin(req *DevLoginRequest) (*AuthResponse, error) {
+	if s.cfg != nil && s.cfg.IsProduction() {
+		return nil, errors.ForbiddenWithCode("Demo login is disabled in production", constants.CodeForbidden)
+	}
 	name := req.Name
 	if name == "" {
 		name = "Demo User"
 	}
-	avatar := "https://api.dicebear.com/7.x/bottts/svg?seed=" + req.Email
+	email := normalizeEmail(req.Email)
+	avatar := "https://api.dicebear.com/7.x/bottts/svg?seed=" + email
 	return s.OAuthLogin(&OAuthLoginRequest{
 		Provider:  "google",
-		Email:     req.Email,
+		Email:     email,
 		Name:      name,
 		AvatarURL: avatar,
 	})

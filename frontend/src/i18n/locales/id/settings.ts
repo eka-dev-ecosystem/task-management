@@ -40,6 +40,29 @@ export const settings = {
     unbindError: 'Gagal membatalkan tautan.'
   },
 
+  // Password & Security Section
+  password: {
+    title: 'Kata Sandi & Keamanan',
+    subtitle:
+      'Atur atau ganti kata sandi akun Anda menggunakan PIN verifikasi 6 digit yang dikirim ke email. Semua sesi lama akan keluar otomatis setelah kata sandi berubah.',
+    statusSet: 'Kata sandi aktif',
+    statusNotSet: 'Belum ada kata sandi — atur sekarang agar bisa masuk dengan email & sandi',
+    sendPinBtn: 'Kirim PIN ke {email}',
+    resendIn: 'Kirim ulang ({seconds}d)',
+    pinSentNotice: 'PIN 6 digit telah dikirim ke {email}. Berlaku selama 10 menit.',
+    pinLabel: 'PIN Verifikasi 6 Digit',
+    pinPlaceholder: '000000',
+    newPasswordLabel: 'Kata Sandi Baru',
+    newPasswordPlaceholder: 'Minimal 8 karakter',
+    showPassword: 'Lihat kata sandi',
+    hidePassword: 'Sembunyikan kata sandi',
+    saveBtn: 'Simpan Kata Sandi Baru',
+    savingBtn: 'Memperbarui kata sandi...',
+    validationPin: 'Harap masukkan PIN verifikasi 6 digit.',
+    validationPasswordLength: 'Kata sandi harus 8 hingga 72 karakter.',
+    updatedSuccess: 'Kata sandi berhasil diperbarui! Silakan masuk kembali dengan sandi baru Anda.'
+  },
+
   // Project Task Modules Section
   projects: {
     title: 'Modul / Project Task',

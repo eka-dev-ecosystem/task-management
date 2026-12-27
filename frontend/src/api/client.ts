@@ -207,6 +207,10 @@ axiosInstance.interceptors.response.use(
     const isAuthRoute =
       requestUrl.includes('/auth/refresh') ||
       requestUrl.includes('/auth/oauth') ||
+      requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/register') ||
+      requestUrl.includes('/auth/send-pin') ||
+      requestUrl.includes('/auth/reset-password') ||
       requestUrl.includes('/auth/dev-login')
 
     // If 401 and not already retried and not an auth route itself

@@ -89,11 +89,64 @@ func (h *AuthHandler) DevLogin() fiber.Handler {
 	}
 }
 
+// SendPin handles POST /api/v1/auth/send-pin.
+func (h *AuthHandler) SendPin() fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		var req SendPinRequest
+		if err := validation.Default.Bind(c, &req); err != nil {
+			return err
+		}
+		req.Email = normalizeEmail(req.Email)
+		req.Purpose = strings.ToLower(strings.TrimSpace(req.Purpose))
+		if err := validation.Default.Validate(&req); err != nil {
+			return err
+		}
+
+		res, err := h.service.SendVerificationPin(c.UserContext(), &req)
+		if err != nil {
+			return err
+		}
+
+		logging.LoggerFromFiber(c).Info("verification pin requested", "purpose", req.Purpose)
+		return response.SuccessResponse(c, res, "Verification PIN sent")
+	}
+}
+
+// ResetPassword handles POST /api/v1/auth/reset-password.
+func (h *AuthHandler) ResetPassword() fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		var req ResetPasswordRequest
+		if err := validation.Default.Bind(c, &req); err != nil {
+			return err
+		}
+		req.Email = normalizeEmail(req.Email)
+		req.Pin = strings.TrimSpace(req.Pin)
+		if err := validation.Default.Validate(&req); err != nil {
+			return err
+		}
+
+		if err := h.service.ResetPassword(&req); err != nil {
+			return err
+		}
+
+		clearAuthCookies(c)
+
+		logging.LoggerFromFiber(c).Info("password reset successfully via email pin")
+		return response.SuccessMessageResponse(c, "Password updated successfully. Please sign in again.")
+	}
+}
+
 // Register handles POST /api/v1/auth/register.
 func (h *AuthHandler) Register() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		var req RegisterRequest
-		if err := validation.Default.BindAndValidate(c, &req); err != nil {
+		if err := validation.Default.Bind(c, &req); err != nil {
+			return err
+		}
+		req.Name = strings.TrimSpace(req.Name)
+		req.Email = normalizeEmail(req.Email)
+		req.Pin = strings.TrimSpace(req.Pin)
+		if err := validation.Default.Validate(&req); err != nil {
 			return err
 		}
 
@@ -113,7 +166,11 @@ func (h *AuthHandler) Register() fiber.Handler {
 func (h *AuthHandler) Login() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		var req LoginRequest
-		if err := validation.Default.BindAndValidate(c, &req); err != nil {
+		if err := validation.Default.Bind(c, &req); err != nil {
+			return err
+		}
+		req.Email = normalizeEmail(req.Email)
+		if err := validation.Default.Validate(&req); err != nil {
 			return err
 		}
 

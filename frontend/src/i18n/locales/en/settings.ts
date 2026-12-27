@@ -39,6 +39,29 @@ export const settings = {
     unbindError: 'Failed to unlink account.'
   },
 
+  // Password & Security Section
+  password: {
+    title: 'Password & Security',
+    subtitle:
+      'Set or change your account password using a 6-digit verification PIN sent to your email. Changing your password signs out all other sessions.',
+    statusSet: 'Password enabled',
+    statusNotSet: 'No password yet — set one to sign in with email & password',
+    sendPinBtn: 'Send PIN to {email}',
+    resendIn: 'Resend ({seconds}s)',
+    pinSentNotice: 'A 6-digit PIN has been sent to {email}. Valid for 10 minutes.',
+    pinLabel: '6-Digit Email PIN',
+    pinPlaceholder: '000000',
+    newPasswordLabel: 'New Password',
+    newPasswordPlaceholder: 'At least 8 characters',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    saveBtn: 'Save New Password',
+    savingBtn: 'Updating password...',
+    validationPin: 'Please enter the 6-digit verification PIN.',
+    validationPasswordLength: 'Password must be between 8 and 72 characters.',
+    updatedSuccess: 'Password updated! Please sign in again with your new password.'
+  },
+
   // Project Task Modules Section
   projects: {
     title: 'Task Modules / Projects',

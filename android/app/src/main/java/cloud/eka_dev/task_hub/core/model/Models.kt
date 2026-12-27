@@ -12,6 +12,7 @@ data class User(
     val provider: String? = null,
     @SerialName("google_bound") val googleBound: Boolean = false,
     @SerialName("apple_bound") val appleBound: Boolean = false,
+    @SerialName("has_password") val hasPassword: Boolean = false,
     val timezone: String? = null,
     @SerialName("due_date_warning_threshold") val dueDateWarningThreshold: Int = 24,
     @SerialName("email_notifications_enabled") val emailNotificationsEnabled: Boolean = true
@@ -39,6 +40,39 @@ data class OAuthLoginRequest(
     val email: String? = null,
     val name: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null
+)
+
+@Serializable
+data class LoginRequest(
+    val email: String,
+    val password: String
+)
+
+@Serializable
+data class RegisterRequest(
+    val name: String,
+    val email: String,
+    val password: String,
+    val pin: String
+)
+
+@Serializable
+data class SendPinRequest(
+    val email: String,
+    val purpose: String
+)
+
+@Serializable
+data class SendPinResponse(
+    @SerialName("expires_in_seconds") val expiresInSeconds: Int = 600,
+    @SerialName("cooldown_seconds") val cooldownSeconds: Int = 60
+)
+
+@Serializable
+data class ResetPasswordRequest(
+    val email: String,
+    val pin: String,
+    @SerialName("new_password") val newPassword: String
 )
 
 @Serializable

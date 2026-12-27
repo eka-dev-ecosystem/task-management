@@ -3,7 +3,12 @@ import type {
   BindOAuthPayload,
   DeleteAccountPayload,
   DevLoginPayload,
+  LoginPayload,
   OAuthLoginPayload,
+  RegisterPayload,
+  ResetPasswordPayload,
+  SendPinPayload,
+  SendPinResponse,
   UnbindOAuthPayload,
   User
 } from '@/types'
@@ -11,6 +16,17 @@ import type {
 import { apiClient } from './client'
 
 export const authApi = {
+  sendPin: (payload: SendPinPayload) =>
+    apiClient.post<SendPinResponse>('/api/v1/auth/send-pin', payload),
+
+  register: (payload: RegisterPayload) =>
+    apiClient.post<AuthResponse>('/api/v1/auth/register', payload),
+
+  login: (payload: LoginPayload) => apiClient.post<AuthResponse>('/api/v1/auth/login', payload),
+
+  resetPassword: (payload: ResetPasswordPayload) =>
+    apiClient.post('/api/v1/auth/reset-password', payload),
+
   oauthLogin: (payload: OAuthLoginPayload) =>
     apiClient.post<AuthResponse>('/api/v1/auth/oauth', payload),
 

@@ -2,7 +2,13 @@ import { create } from 'zustand'
 
 import { authApi } from '@/api'
 import { getValidAccessToken, removeCookie, setCookie } from '@/api/client'
-import type { DevLoginPayload, OAuthLoginPayload, User } from '@/types'
+import type {
+  DevLoginPayload,
+  LoginPayload,
+  OAuthLoginPayload,
+  RegisterPayload,
+  User
+} from '@/types'
 import { logger } from '@/utils'
 
 interface AuthState {
@@ -12,6 +18,8 @@ interface AuthState {
   loading: boolean
   error: string | null
   loginWithOAuth: (payload: OAuthLoginPayload) => Promise<void>
+  loginWithEmail: (payload: LoginPayload) => Promise<void>
+  registerWithEmail: (payload: RegisterPayload) => Promise<void>
   loginDev: (payload: DevLoginPayload) => Promise<void>
   logout: () => void
   checkAuth: () => void
@@ -70,6 +78,52 @@ export const useAuthStore = create<AuthState>((set) => ({
       })
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : 'Login failed'
+      set({ loading: false, error: errorMsg })
+      throw err
+    }
+  },
+
+  loginWithEmail: async (payload: LoginPayload) => {
+    set({ loading: true, error: null })
+    try {
+      const res = await authApi.login(payload)
+      const { data } = res
+      if (data.tokens?.access_token) {
+        setCookie('access_token', data.tokens.access_token)
+        localStorage.setItem(STORAGE_KEY_TOKEN, data.tokens.access_token)
+      }
+      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(data.user))
+      set({
+        user: data.user,
+        token: data.tokens?.access_token || null,
+        isAuthenticated: true,
+        loading: false
+      })
+    } catch (err: unknown) {
+      const errorMsg = err instanceof Error ? err.message : 'Login failed'
+      set({ loading: false, error: errorMsg })
+      throw err
+    }
+  },
+
+  registerWithEmail: async (payload: RegisterPayload) => {
+    set({ loading: true, error: null })
+    try {
+      const res = await authApi.register(payload)
+      const { data } = res
+      if (data.tokens?.access_token) {
+        setCookie('access_token', data.tokens.access_token)
+        localStorage.setItem(STORAGE_KEY_TOKEN, data.tokens.access_token)
+      }
+      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(data.user))
+      set({
+        user: data.user,
+        token: data.tokens?.access_token || null,
+        isAuthenticated: true,
+        loading: false
+      })
+    } catch (err: unknown) {
+      const errorMsg = err instanceof Error ? err.message : 'Registration failed'
       set({ loading: false, error: errorMsg })
       throw err
     }

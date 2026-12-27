@@ -27,6 +27,14 @@ public final class ProfileViewModel {
     public var appleBound: Bool = false
     public var isAppleBinding: Bool = false
 
+    // Password reset via Email PIN
+    public var isSendingPasswordPin = false
+    public var isResettingPassword = false
+    public var passwordPinCooldown = 0
+    public var passwordPinSent = false
+    public var passwordError: String?
+    private var passwordCooldownTask: Task<Void, Never>?
+
     private let apiClient = APIClient.shared
     private let keychain = KeychainManager.shared
 
@@ -209,6 +217,61 @@ public final class ProfileViewModel {
     }
 
     @MainActor
+    public func sendPasswordResetPin() async {
+        let targetEmail = (user?.email ?? email).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !targetEmail.isEmpty else { return }
+        passwordError = nil
+        isSendingPasswordPin = true
+        do {
+            let res = try await apiClient.sendVerificationPin(req: SendPinRequest(email: targetEmail, purpose: "reset_password"))
+            passwordPinSent = true
+            passwordPinCooldown = res.cooldownSeconds
+            passwordCooldownTask?.cancel()
+            passwordCooldownTask = Task { [weak self] in
+                while let self = self, self.passwordPinCooldown > 0, !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    if !Task.isCancelled && self.passwordPinCooldown > 0 {
+                        self.passwordPinCooldown -= 1
+                    }
+                }
+            }
+        } catch {
+            if !error.isTaskOrURLCancelled {
+                passwordError = L10n.Errors.message(for: error)
+            }
+        }
+        isSendingPasswordPin = false
+    }
+
+    @MainActor
+    public func resetPasswordWithPin(pin: String, newPassword: String) async -> Bool {
+        let targetEmail = (user?.email ?? email).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanPin = pin.filter(\.isNumber)
+        guard cleanPin.count == 6 else {
+            passwordError = L10n.Auth.validationPin
+            return false
+        }
+        guard newPassword.count >= 8 && newPassword.count <= 72 else {
+            passwordError = L10n.Auth.validationPassword
+            return false
+        }
+        passwordError = nil
+        isResettingPassword = true
+        do {
+            try await apiClient.resetPassword(req: ResetPasswordRequest(email: targetEmail, pin: cleanPin, newPassword: newPassword))
+            passwordPinSent = false
+            isResettingPassword = false
+            return true
+        } catch {
+            if !error.isTaskOrURLCancelled {
+                passwordError = L10n.Errors.message(for: error)
+            }
+            isResettingPassword = false
+            return false
+        }
+    }
+
+    @MainActor
     public func deleteAccount(confirmation: String) async -> Bool {
         guard confirmation.trimmingCharacters(in: .whitespaces).uppercased() == "DELETE" else {
             self.errorMessage = L10n.Settings.deleteConfirmPrompt
@@ -248,6 +311,12 @@ public struct ProfileView: View {
     // Danger Zone Delete Modal state
     @State private var showDeleteModal = false
     @State private var deleteConfirmText = ""
+
+    // Password & Security sheet state
+    @State private var showPasswordSheet = false
+    @State private var passwordPinInput = ""
+    @State private var newPasswordInput = ""
+    @State private var showNewPassword = false
 
     @AppStorage("app_appearance") private var appAppearance: String = "system"
     @AppStorage("app_language") private var appLanguage: String = "en"
@@ -304,6 +373,9 @@ public struct ProfileView: View {
 
                     // 2. Linked Accounts Section (Google & Apple)
                     linkedAccountsSection
+
+                    // 2b. Password & Security Section
+                    passwordSecuritySection
 
                     // 3. Notification & Due Date Warning Preferences
                     notificationPreferencesSection
@@ -374,6 +446,9 @@ public struct ProfileView: View {
             }
             .sheet(isPresented: $showDeleteModal) {
                 deleteAccountModalView
+            }
+            .sheet(isPresented: $showPasswordSheet) {
+                passwordSecuritySheetView
             }
             .onChange(of: selectedPhotoItem) { _, newItem in
                 Task {
@@ -680,6 +755,160 @@ public struct ProfileView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.primary.opacity(0.06), lineWidth: 1)
         )
+    }
+
+    // MARK: - Section 2b: Password & Security
+    private var passwordSecuritySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(L10n.Auth.passwordSecurityTitle, systemImage: "lock.shield")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(.primary)
+
+            Text(L10n.Auth.passwordSecurityDesc)
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+
+            HStack {
+                let hasPw = viewModel.user?.hasPassword ?? false
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(hasPw ? AppColors.statusDone : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(hasPw ? L10n.Auth.passwordStatusSet : L10n.Auth.passwordStatusNotSet)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(hasPw ? AppColors.statusDone : .orange)
+                }
+
+                Spacer()
+
+                Button(action: {
+                    viewModel.passwordError = nil
+                    passwordPinInput = ""
+                    newPasswordInput = ""
+                    showPasswordSheet = true
+                }) {
+                    Text(hasPw ? L10n.Auth.passwordManageBtn : L10n.Auth.passwordSetBtn)
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(AppColors.primary.opacity(0.14))
+                        .foregroundColor(AppColors.primary)
+                        .clipShape(Capsule())
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+    }
+
+    private var passwordSecuritySheetView: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(L10n.Auth.passwordSecurityDesc)
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+
+                    Button(action: {
+                        Task { await viewModel.sendPasswordResetPin() }
+                    }) {
+                        HStack {
+                            if viewModel.isSendingPasswordPin {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "envelope.badge")
+                            }
+                            Text(
+                                viewModel.passwordPinCooldown > 0
+                                    ? L10n.Auth.resendIn(seconds: viewModel.passwordPinCooldown)
+                                    : L10n.Auth.sendPin
+                            )
+                        }
+                    }
+                    .disabled(viewModel.isSendingPasswordPin || viewModel.passwordPinCooldown > 0)
+
+                    if viewModel.passwordPinSent {
+                        Text(L10n.Auth.pinSentNotice(email: viewModel.user?.email ?? viewModel.email))
+                            .font(.caption)
+                            .foregroundColor(AppColors.statusDone)
+                    }
+                }
+
+                if let err = viewModel.passwordError {
+                    Section {
+                        Text(err)
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                    }
+                }
+
+                Section {
+                    TextField(L10n.Auth.pinPlaceholder, text: Binding(
+                        get: { passwordPinInput },
+                        set: { passwordPinInput = String($0.filter(\.isNumber).prefix(6)) }
+                    ))
+                    .textContentType(.oneTimeCode)
+                    .keyboardType(.numberPad)
+                    .font(.system(.body, design: .monospaced))
+
+                    HStack {
+                        if showNewPassword {
+                            TextField(L10n.Auth.newPasswordPlaceholder, text: $newPasswordInput)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            SecureField(L10n.Auth.newPasswordPlaceholder, text: $newPasswordInput)
+                                .textContentType(.newPassword)
+                        }
+                        Button(action: { showNewPassword.toggle() }) {
+                            Image(systemName: showNewPassword ? "eye.slash" : "eye")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                Section {
+                    Button(action: {
+                        Task {
+                            let ok = await viewModel.resetPasswordWithPin(
+                                pin: passwordPinInput,
+                                newPassword: newPasswordInput
+                            )
+                            if ok {
+                                showPasswordSheet = false
+                                onSignOut()
+                            }
+                        }
+                    }) {
+                        HStack {
+                            Spacer()
+                            if viewModel.isResettingPassword {
+                                ProgressView()
+                            } else {
+                                Text(L10n.Auth.submitReset)
+                                    .fontWeight(.semibold)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(viewModel.isResettingPassword)
+                }
+            }
+            .navigationTitle(L10n.Auth.passwordSecurityTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.General.cancel) {
+                        showPasswordSheet = false
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Section 3: Notification & Due Date Warning Preferences

@@ -211,6 +211,7 @@ public struct HubLinkConfirmationView: View {
                     provider: nil,
                     googleBound: false,
                     appleBound: false,
+                    hasPassword: nil,
                     timezone: nil,
                     dueDateWarningThreshold: 1,
                     emailNotificationsEnabled: true,

@@ -124,6 +124,8 @@ public actor APIClient {
         let publicPrefixes = [
             "auth/login",
             "auth/register",
+            "auth/send-pin",
+            "auth/reset-password",
             "auth/oauth",
             "auth/refresh",
             "auth/dev-login",
@@ -420,9 +422,7 @@ public actor APIClient {
 
     // MARK: - Specialized API Calls
 
-    public func oauthLogin(req: OAuthLoginRequest) async throws -> AuthResponse {
-        let body = try encoder.encode(req)
-        let res: AuthResponse = try await request(endpoint: "auth/oauth", method: "POST", body: body, retryOn401: false)
+    private func persistAuthSession(_ res: AuthResponse) {
         if let tokens = res.tokens {
             keychain.save(key: "access_token", value: tokens.accessToken)
             keychain.save(key: "refresh_token", value: tokens.refreshToken)
@@ -432,6 +432,36 @@ public actor APIClient {
         keychain.save(key: "user_email", value: res.user.email)
         CrashReporterService.shared.setUserId(res.user.id)
         DateTimeHelper.setUserTimeZone(res.user.timezone)
+    }
+
+    public func sendVerificationPin(req: SendPinRequest) async throws -> SendPinResponse {
+        let body = try encoder.encode(req)
+        return try await request(endpoint: "auth/send-pin", method: "POST", body: body, retryOn401: false)
+    }
+
+    public func register(req: RegisterRequest) async throws -> AuthResponse {
+        let body = try encoder.encode(req)
+        let res: AuthResponse = try await request(endpoint: "auth/register", method: "POST", body: body, retryOn401: false)
+        persistAuthSession(res)
+        return res
+    }
+
+    public func login(req: LoginRequest) async throws -> AuthResponse {
+        let body = try encoder.encode(req)
+        let res: AuthResponse = try await request(endpoint: "auth/login", method: "POST", body: body, retryOn401: false)
+        persistAuthSession(res)
+        return res
+    }
+
+    public func resetPassword(req: ResetPasswordRequest) async throws {
+        let body = try encoder.encode(req)
+        let _: EmptyResponse = try await request(endpoint: "auth/reset-password", method: "POST", body: body, retryOn401: false)
+    }
+
+    public func oauthLogin(req: OAuthLoginRequest) async throws -> AuthResponse {
+        let body = try encoder.encode(req)
+        let res: AuthResponse = try await request(endpoint: "auth/oauth", method: "POST", body: body, retryOn401: false)
+        persistAuthSession(res)
         return res
     }
 

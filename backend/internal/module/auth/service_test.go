@@ -1,8 +1,10 @@
 package authmodule
 
 import (
-	"golang/config"
+	"regexp"
 	"testing"
+
+	"golang/config"
 )
 
 func TestAppleAllowedAudiences(t *testing.T) {
@@ -77,5 +79,63 @@ func TestHashToken(t *testing.T) {
 	}
 	if hashToken(tok1) != h1 {
 		t.Fatal("hashToken should be deterministic")
+	}
+}
+
+func TestNormalizeEmail(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"  Alice.Doe@Example.COM  ", "alice.doe@example.com"},
+		{"USER@DOMAIN.ID", "user@domain.id"},
+		{"\talice@taskhub.dev\n", "alice@taskhub.dev"},
+	}
+
+	for _, tc := range cases {
+		if got := normalizeEmail(tc.in); got != tc.want {
+			t.Errorf("normalizeEmail(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestGenerateSixDigitPinAndVerify(t *testing.T) {
+	sixDigitRe := regexp.MustCompile(`^\d{6}$`)
+	pin, err := generateSixDigitPin()
+	if err != nil {
+		t.Fatalf("generateSixDigitPin error: %v", err)
+	}
+	if !sixDigitRe.MatchString(pin) {
+		t.Fatalf("expected 6-digit PIN, got %q", pin)
+	}
+
+	hash := hashVerificationPin("  Alice@Example.COM ", PinPurposeRegister, pin)
+	if !verifyPinHash(hash, "alice@example.com", PinPurposeRegister, pin) {
+		t.Fatal("expected normalized email and matching purpose/pin to verify")
+	}
+	if verifyPinHash(hash, "alice@example.com", PinPurposeResetPassword, pin) {
+		t.Fatal("expected cross-purpose verification to fail")
+	}
+	if verifyPinHash(hash, "bob@example.com", PinPurposeRegister, pin) {
+		t.Fatal("expected different email verification to fail")
+	}
+	if verifyPinHash(hash, "alice@example.com", PinPurposeRegister, "000000") && pin != "000000" {
+		t.Fatal("expected wrong PIN verification to fail")
+	}
+}
+
+func TestDevLoginBlockedInProduction(t *testing.T) {
+	svc := &AuthService{
+		cfg: &config.Config{
+			App: config.AppConfig{Environment: "production"},
+		},
+	}
+
+	_, err := svc.DevLogin(&DevLoginRequest{
+		Email: "creator@taskhub.dev",
+		Name:  "Creator Demo",
+	})
+	if err == nil {
+		t.Fatal("expected DevLogin to fail in production")
 	}
 }

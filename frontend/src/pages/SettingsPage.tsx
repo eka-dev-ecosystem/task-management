@@ -4,7 +4,7 @@ import { InputText } from 'primereact/inputtext'
 import React, { useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { authApi } from '@/api'
+import { authApi, getLocalizedErrorMessage } from '@/api'
 import { useAppToast } from '@/components'
 import { AvatarCropModal } from '@/features/settings/AvatarCropModal'
 import { useTranslation } from '@/i18n'
@@ -42,6 +42,76 @@ export const SettingsPage: React.FC = () => {
 
   const [isBindingGoogle, setIsBindingGoogle] = useState(false)
   const [isBindingApple, setIsBindingApple] = useState(false)
+
+  // Password & Security (Email PIN Reset) State
+  const passwordPinId = useId()
+  const newPasswordId = useId()
+  const [pinCooldown, setPinCooldown] = useState(0)
+  const [isSendingPasswordPin, setIsSendingPasswordPin] = useState(false)
+  const [passwordPinSent, setPasswordPinSent] = useState(false)
+  const [passwordPin, setPasswordPin] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [showNewPassword, setShowNewPassword] = useState(false)
+  const [isSavingPassword, setIsSavingPassword] = useState(false)
+  const [passwordError, setPasswordError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (pinCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setPinCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [pinCooldown])
+
+  const handleSendPasswordPin = async () => {
+    if (!user?.email) return
+    setPasswordError(null)
+    setIsSendingPasswordPin(true)
+    try {
+      const res = await authApi.sendPin({
+        email: user.email,
+        purpose: 'reset_password'
+      })
+      setPinCooldown(res.data?.cooldown_seconds || 60)
+      setPasswordPinSent(true)
+      toast.success(t('settings.password.pinSentNotice', { email: user.email }))
+    } catch (err) {
+      setPasswordError(getLocalizedErrorMessage(err, t))
+    } finally {
+      setIsSendingPasswordPin(false)
+    }
+  }
+
+  const handleSaveNewPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user?.email) return
+    setPasswordError(null)
+    if (!/^\d{6}$/.test(passwordPin)) {
+      setPasswordError(t('settings.password.validationPin'))
+      return
+    }
+    if (newPassword.length < 8 || newPassword.length > 72) {
+      setPasswordError(t('settings.password.validationPasswordLength'))
+      return
+    }
+    setIsSavingPassword(true)
+    try {
+      await authApi.resetPassword({
+        email: user.email,
+        pin: passwordPin,
+        new_password: newPassword
+      })
+      toast.success(t('settings.password.updatedSuccess'))
+      setPasswordPin('')
+      setNewPassword('')
+      setPasswordPinSent(false)
+      logout()
+    } catch (err) {
+      setPasswordError(getLocalizedErrorMessage(err, t))
+    } finally {
+      setIsSavingPassword(false)
+    }
+  }
 
   const timezoneOptions = useMemo(
     () => [
@@ -512,6 +582,141 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
             </div>
+          </section>
+
+          {/* 2b. Password & Security (Set / Change via Email PIN) */}
+          <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <i className="pi pi-lock text-indigo-500" />
+                {t('settings.password.title')}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t('settings.password.subtitle')}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
+                  user?.has_password
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    user?.has_password ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                {user?.has_password
+                  ? t('settings.password.statusSet')
+                  : t('settings.password.statusNotSet')}
+              </span>
+            </div>
+
+            {passwordError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2"
+              >
+                <i className="pi pi-exclamation-circle text-rose-500 shrink-0" />
+                <span>{passwordError}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleSendPasswordPin()}
+              disabled={isSendingPasswordPin || pinCooldown > 0 || !user?.email}
+              className="px-4 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              {isSendingPasswordPin ? (
+                <i className="pi pi-spin pi-spinner text-xs" />
+              ) : (
+                <i className="pi pi-envelope text-xs" />
+              )}
+              <span>
+                {pinCooldown > 0
+                  ? t('settings.password.resendIn', { seconds: pinCooldown })
+                  : t('settings.password.sendPinBtn', { email: user?.email || '' })}
+              </span>
+            </button>
+
+            {passwordPinSent && (
+              <form onSubmit={handleSaveNewPassword} className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  {t('settings.password.pinSentNotice', { email: user?.email || '' })}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={passwordPinId}
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      {t('settings.password.pinLabel')}
+                    </label>
+                    <InputText
+                      id={passwordPinId}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={passwordPin}
+                      onChange={(e) => setPasswordPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder={t('settings.password.pinPlaceholder')}
+                      className="w-full font-mono tracking-[0.35em]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={newPasswordId}
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      {t('settings.password.newPasswordLabel')}
+                    </label>
+                    <div className="relative">
+                      <InputText
+                        id={newPasswordId}
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={72}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder={t('settings.password.newPasswordPlaceholder')}
+                        className="w-full pr-9"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        aria-label={
+                          showNewPassword
+                            ? t('settings.password.hidePassword')
+                            : t('settings.password.showPassword')
+                        }
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <i className={`pi ${showNewPassword ? 'pi-eye-slash' : 'pi-eye'} text-xs`} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isSavingPassword}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {isSavingPassword && <i className="pi pi-spin pi-spinner text-xs" />}
+                    <span>
+                      {isSavingPassword
+                        ? t('settings.password.savingBtn')
+                        : t('settings.password.saveBtn')}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
         </div>
 

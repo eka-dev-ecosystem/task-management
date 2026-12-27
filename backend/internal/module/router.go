@@ -82,11 +82,13 @@ func (r *Router) Register(api fiber.Router) {
 }
 
 func (r *Router) registerAuth(api fiber.Router) {
-	handler := authmodule.NewAuthHandler(authmodule.NewAuthService(r.DB, r.JWTService, r.Config, r.Storage))
+	handler := authmodule.NewAuthHandler(authmodule.NewAuthService(r.DB, r.JWTService, r.Config, r.Storage, r.EmailSender))
 
 	auth := api.Group("/auth")
+	auth.Post("/send-pin", handler.SendPin())
 	auth.Post("/register", handler.Register())
 	auth.Post("/login", handler.Login())
+	auth.Post("/reset-password", handler.ResetPassword())
 	auth.Post("/oauth", handler.OAuthLogin())
 	auth.Post("/apple/webhook", handler.AppleWebhook())
 	auth.Post("/dev-login", handler.DevLogin())

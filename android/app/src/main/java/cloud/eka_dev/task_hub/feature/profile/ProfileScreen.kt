@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -21,7 +22,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -33,8 +38,12 @@ import cloud.eka_dev.task_hub.core.designsystem.AppCard
 import cloud.eka_dev.task_hub.core.designsystem.BrandLogo
 import cloud.eka_dev.task_hub.core.designsystem.BrandPrimary
 import cloud.eka_dev.task_hub.core.designsystem.LanguageManager
+import cloud.eka_dev.task_hub.core.designsystem.StatusDone
 import cloud.eka_dev.task_hub.core.model.*
 import cloud.eka_dev.task_hub.core.network.ApiClient
+import cloud.eka_dev.task_hub.feature.auth.mapAuthError
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +67,26 @@ class ProfileViewModel(
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val _isSendingPin = MutableStateFlow(false)
+    val isSendingPin: StateFlow<Boolean> = _isSendingPin.asStateFlow()
+
+    private val _isResettingPassword = MutableStateFlow(false)
+    val isResettingPassword: StateFlow<Boolean> = _isResettingPassword.asStateFlow()
+
+    private val _pinCooldown = MutableStateFlow(0)
+    val pinCooldown: StateFlow<Int> = _pinCooldown.asStateFlow()
+
+    private val _passwordPinSent = MutableStateFlow(false)
+    val passwordPinSent: StateFlow<Boolean> = _passwordPinSent.asStateFlow()
+
+    private val _passwordErrorRes = MutableStateFlow<Int?>(null)
+    val passwordErrorRes: StateFlow<Int?> = _passwordErrorRes.asStateFlow()
+
+    private val _passwordErrorText = MutableStateFlow<String?>(null)
+    val passwordErrorText: StateFlow<String?> = _passwordErrorText.asStateFlow()
+
+    private var cooldownJob: Job? = null
 
     init {
         loadProfile()
@@ -143,6 +172,85 @@ class ProfileViewModel(
         }
     }
 
+    fun sendPasswordPin() {
+        val targetEmail = _user.value?.email?.trim()?.lowercase().orEmpty()
+        if (targetEmail.isEmpty()) return
+        viewModelScope.launch {
+            _isSendingPin.value = true
+            _passwordErrorRes.value = null
+            _passwordErrorText.value = null
+            try {
+                val res = apiClient.apiService.sendVerificationPin(
+                    SendPinRequest(email = targetEmail, purpose = "reset_password")
+                )
+                if (res.success) {
+                    _passwordPinSent.value = true
+                    cooldownJob?.cancel()
+                    _pinCooldown.value = res.data?.cooldownSeconds ?: 60
+                    cooldownJob = viewModelScope.launch {
+                        while (_pinCooldown.value > 0) {
+                            delay(1000)
+                            _pinCooldown.value = (_pinCooldown.value - 1).coerceAtLeast(0)
+                        }
+                    }
+                } else {
+                    _passwordErrorText.value = res.message.ifEmpty { null }
+                    _passwordErrorRes.value = R.string.auth_error_login_failed
+                }
+            } catch (e: Exception) {
+                val mapped = mapAuthError(e, apiClient.json)
+                _passwordErrorRes.value = mapped.messageRes
+                _passwordErrorText.value = mapped.message
+            } finally {
+                _isSendingPin.value = false
+            }
+        }
+    }
+
+    fun resetPasswordWithPin(pin: String, newPassword: String, onSuccess: () -> Unit) {
+        val targetEmail = _user.value?.email?.trim()?.lowercase().orEmpty()
+        val cleanPin = pin.filter { it.isDigit() }
+        if (cleanPin.length != 6) {
+            _passwordErrorRes.value = R.string.auth_validation_pin
+            _passwordErrorText.value = null
+            return
+        }
+        if (newPassword.length < 8 || newPassword.length > 72) {
+            _passwordErrorRes.value = R.string.auth_validation_password
+            _passwordErrorText.value = null
+            return
+        }
+        viewModelScope.launch {
+            _isResettingPassword.value = true
+            _passwordErrorRes.value = null
+            _passwordErrorText.value = null
+            try {
+                val res = apiClient.apiService.resetPassword(
+                    ResetPasswordRequest(email = targetEmail, pin = cleanPin, newPassword = newPassword)
+                )
+                if (res.success) {
+                    _passwordPinSent.value = false
+                    tokenManager.clearSession()
+                    onSuccess()
+                } else {
+                    _passwordErrorText.value = res.message.ifEmpty { null }
+                    _passwordErrorRes.value = R.string.auth_error_login_failed
+                }
+            } catch (e: Exception) {
+                val mapped = mapAuthError(e, apiClient.json)
+                _passwordErrorRes.value = mapped.messageRes
+                _passwordErrorText.value = mapped.message
+            } finally {
+                _isResettingPassword.value = false
+            }
+        }
+    }
+
+    fun clearPasswordError() {
+        _passwordErrorRes.value = null
+        _passwordErrorText.value = null
+    }
+
     fun clearFeedback() {
         _message.value = null
         _error.value = null
@@ -163,6 +271,13 @@ fun ProfileScreen(
 
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    val isSendingPin by viewModel.isSendingPin.collectAsState()
+    val isResettingPassword by viewModel.isResettingPassword.collectAsState()
+    val pinCooldown by viewModel.pinCooldown.collectAsState()
+    val passwordPinSent by viewModel.passwordPinSent.collectAsState()
+    val passwordErrorRes by viewModel.passwordErrorRes.collectAsState()
+    val passwordErrorText by viewModel.passwordErrorText.collectAsState()
 
     // Preferences states
     var selectedTimezone by remember(user?.timezone) {
@@ -473,6 +588,62 @@ fun ProfileScreen(
                 }
             }
 
+            // Password & Security Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = BrandPrimary)
+                        Text(
+                            stringResource(R.string.password_security_title),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.password_security_desc),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val hasPw = user?.hasPassword == true
+                        Text(
+                            text = if (hasPw) stringResource(R.string.password_status_set) else stringResource(R.string.password_status_not_set),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hasPw) StatusDone else Color(0xFFF59E0B)
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.clearPasswordError()
+                                showPasswordDialog = true
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (hasPw) stringResource(R.string.password_manage_btn) else stringResource(R.string.password_set_btn),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
             // Developer Tools / MCP Tokens
             Card(
                 modifier = Modifier
@@ -554,6 +725,116 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showEditNameDialog = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+
+    if (showPasswordDialog) {
+        var pinValue by remember { mutableStateOf("") }
+        var newPasswordValue by remember { mutableStateOf("") }
+        var showPw by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showPasswordDialog = false },
+            title = { Text(stringResource(R.string.password_security_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.password_security_desc), fontSize = 12.sp)
+
+                    OutlinedButton(
+                        onClick = { viewModel.sendPasswordPin() },
+                        enabled = !isSendingPin && pinCooldown == 0,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        if (isSendingPin) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                if (pinCooldown > 0) stringResource(R.string.auth_resend_in, pinCooldown)
+                                else stringResource(R.string.auth_send_pin)
+                            )
+                        }
+                    }
+
+                    if (passwordPinSent) {
+                        Text(
+                            text = stringResource(R.string.auth_pin_sent_notice, user?.email.orEmpty()),
+                            fontSize = 11.sp,
+                            color = StatusDone
+                        )
+                    }
+
+                    val pwErr = when {
+                        passwordErrorRes != null -> stringResource(passwordErrorRes!!)
+                        !passwordErrorText.isNullOrBlank() -> passwordErrorText
+                        else -> null
+                    }
+                    if (pwErr != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = pwErr,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = pinValue,
+                        onValueChange = { pinValue = it.filter { ch -> ch.isDigit() }.take(6) },
+                        label = { Text(stringResource(R.string.auth_pin_label)) },
+                        placeholder = { Text(stringResource(R.string.auth_pin_placeholder)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = LocalTextStyle.current.copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 4.sp
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = newPasswordValue,
+                        onValueChange = { newPasswordValue = it },
+                        label = { Text(stringResource(R.string.auth_new_password_label)) },
+                        placeholder = { Text(stringResource(R.string.auth_new_password_placeholder)) },
+                        visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { showPw = !showPw }) {
+                                Icon(
+                                    imageVector = if (showPw) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showPw) stringResource(R.string.auth_hide_password) else stringResource(R.string.auth_show_password)
+                                )
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                AppButton(
+                    text = stringResource(R.string.auth_submit_reset),
+                    isLoading = isResettingPassword,
+                    onClick = {
+                        viewModel.resetPasswordWithPin(pinValue, newPasswordValue) {
+                            showPasswordDialog = false
+                            onSignOut()
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasswordDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
         )
     }

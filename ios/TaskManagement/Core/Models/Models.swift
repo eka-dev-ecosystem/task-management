@@ -9,6 +9,7 @@ public struct User: Codable, Identifiable {
     public let provider: String?
     public let googleBound: Bool
     public let appleBound: Bool
+    public let hasPassword: Bool?
     public let timezone: String?
     public let dueDateWarningThreshold: Int
     public let emailNotificationsEnabled: Bool
@@ -19,6 +20,7 @@ public struct User: Codable, Identifiable {
         case avatarUrl = "avatar_url"
         case googleBound = "google_bound"
         case appleBound = "apple_bound"
+        case hasPassword = "has_password"
         case dueDateWarningThreshold = "due_date_warning_threshold"
         case emailNotificationsEnabled = "email_notifications_enabled"
         case reminderSound = "reminder_sound"
@@ -56,6 +58,67 @@ public struct OAuthLoginRequest: Codable {
         case provider, code, email, name
         case idToken = "id_token"
         case avatarUrl = "avatar_url"
+    }
+}
+
+public struct LoginRequest: Codable {
+    public let email: String
+    public let password: String
+
+    public init(email: String, password: String) {
+        self.email = email
+        self.password = password
+    }
+}
+
+public struct RegisterRequest: Codable {
+    public let name: String
+    public let email: String
+    public let password: String
+    public let pin: String
+
+    public init(name: String, email: String, password: String, pin: String) {
+        self.name = name
+        self.email = email
+        self.password = password
+        self.pin = pin
+    }
+}
+
+public struct SendPinRequest: Codable {
+    public let email: String
+    public let purpose: String
+
+    public init(email: String, purpose: String) {
+        self.email = email
+        self.purpose = purpose
+    }
+}
+
+public struct SendPinResponse: Codable {
+    public let expiresInSeconds: Int
+    public let cooldownSeconds: Int
+
+    enum CodingKeys: String, CodingKey {
+        case expiresInSeconds = "expires_in_seconds"
+        case cooldownSeconds = "cooldown_seconds"
+    }
+}
+
+public struct ResetPasswordRequest: Codable {
+    public let email: String
+    public let pin: String
+    public let newPassword: String
+
+    public init(email: String, pin: String, newPassword: String) {
+        self.email = email
+        self.pin = pin
+        self.newPassword = newPassword
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case email, pin
+        case newPassword = "new_password"
     }
 }
 

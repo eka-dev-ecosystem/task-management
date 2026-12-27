@@ -19,6 +19,7 @@
 package app_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,6 +36,19 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 )
+
+type testPinEmailSender struct {
+	lastPin string
+}
+
+func (s *testPinEmailSender) SendReminderEmail(context.Context, string, string, string, *string) error {
+	return nil
+}
+
+func (s *testPinEmailSender) SendVerificationPinEmail(_ context.Context, _, pin, _ string) error {
+	s.lastPin = pin
+	return nil
+}
 
 // ---------------------------------------------------------------------------
 // Setup helpers
@@ -237,14 +251,23 @@ func TestAuthLifecycle(t *testing.T) {
 		t.Skip("PostgreSQL not reachable; skipping integration test")
 	}
 	container, httpApp := startTestApp(t, cfg)
+	emailCapturer := &testPinEmailSender{}
+	container.EmailSender = emailCapturer
+	httpApp = app.NewHTTP(container)
 	resetUsers(t, container)
 
 	email := fmt.Sprintf("user-%s@example.com", randSuffix())
 	password := "SuperSecret1"
 
-	// 1. Register.
+	// 1a. Request email verification PIN.
+	pinResp := post(t, httpApp, "/api/v1/auth/send-pin",
+		fmt.Sprintf(`{"email":%q,"purpose":"register"}`, email))
+	requireStatus(t, pinResp, http.StatusOK)
+	pinResp.Body.Close()
+
+	// 1b. Register with PIN.
 	regResp := post(t, httpApp, "/api/v1/auth/register",
-		fmt.Sprintf(`{"name":"Test User","email":%q,"password":%q}`, email, password))
+		fmt.Sprintf(`{"name":"Test User","email":%q,"password":%q,"pin":%q}`, email, password, emailCapturer.lastPin))
 	requireStatus(t, regResp, http.StatusCreated)
 	reg := decodeJSON(t, regResp.Body)
 	requireCode(t, reg, "CREATED")

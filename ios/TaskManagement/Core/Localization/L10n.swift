@@ -49,6 +49,38 @@ public enum L10n {
         public static var windowNotFound: String { "auth.error.windowNotFound".localized }
         public static var googleTokenFailed: String { "auth.error.googleTokenFailed".localized }
         public static var appleTokenFailed: String { "auth.error.appleTokenFailed".localized }
+        public static var tabSignIn: String { "auth.tabSignIn".localized }
+        public static var tabRegister: String { "auth.tabRegister".localized }
+        public static var nameLabel: String { "auth.nameLabel".localized }
+        public static var namePlaceholder: String { "auth.namePlaceholder".localized }
+        public static var emailLabel: String { "auth.emailLabel".localized }
+        public static var emailPlaceholder: String { "auth.emailPlaceholder".localized }
+        public static var passwordLabel: String { "auth.passwordLabel".localized }
+        public static var newPasswordLabel: String { "auth.newPasswordLabel".localized }
+        public static var passwordPlaceholder: String { "auth.passwordPlaceholder".localized }
+        public static var newPasswordPlaceholder: String { "auth.newPasswordPlaceholder".localized }
+        public static var pinLabel: String { "auth.pinLabel".localized }
+        public static var pinPlaceholder: String { "auth.pinPlaceholder".localized }
+        public static var sendPin: String { "auth.sendPin".localized }
+        public static func resendIn(seconds: Int) -> String { "auth.resendIn".localized(with: seconds) }
+        public static func pinSentNotice(email: String) -> String { "auth.pinSentNotice".localized(with: email) }
+        public static var forgotPassword: String { "auth.forgotPassword".localized }
+        public static var backToSignIn: String { "auth.backToSignIn".localized }
+        public static var submitSignIn: String { "auth.submitSignIn".localized }
+        public static var submitRegister: String { "auth.submitRegister".localized }
+        public static var submitReset: String { "auth.submitReset".localized }
+        public static var resetSuccess: String { "auth.resetSuccess".localized }
+        public static var orContinueWith: String { "auth.orContinueWith".localized }
+        public static var validationEmail: String { "auth.validation.email".localized }
+        public static var validationName: String { "auth.validation.name".localized }
+        public static var validationPassword: String { "auth.validation.password".localized }
+        public static var validationPin: String { "auth.validation.pin".localized }
+        public static var passwordSecurityTitle: String { "auth.passwordSecurity.title".localized }
+        public static var passwordSecurityDesc: String { "auth.passwordSecurity.desc".localized }
+        public static var passwordStatusSet: String { "auth.passwordSecurity.statusSet".localized }
+        public static var passwordStatusNotSet: String { "auth.passwordSecurity.statusNotSet".localized }
+        public static var passwordManageBtn: String { "auth.passwordSecurity.manageBtn".localized }
+        public static var passwordSetBtn: String { "auth.passwordSecurity.setBtn".localized }
     }
 
     public enum Tasks {

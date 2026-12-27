@@ -15,6 +15,18 @@ import java.util.concurrent.TimeUnit
 
 interface ApiService {
     // Auth
+    @POST("auth/send-pin")
+    suspend fun sendVerificationPin(@Body req: SendPinRequest): BaseResponse<SendPinResponse>
+
+    @POST("auth/register")
+    suspend fun register(@Body req: RegisterRequest): BaseResponse<AuthResponse>
+
+    @POST("auth/login")
+    suspend fun login(@Body req: LoginRequest): BaseResponse<AuthResponse>
+
+    @POST("auth/reset-password")
+    suspend fun resetPassword(@Body req: ResetPasswordRequest): BaseResponse<Unit>
+
     @POST("auth/oauth")
     suspend fun oauthLogin(@Body req: OAuthLoginRequest): BaseResponse<AuthResponse>
 
@@ -252,6 +264,17 @@ class TokenAuthenticator(
     private val json: Json
 ) : Authenticator {
     override fun authenticate(route: Route?, response: Response): Request? {
+        val path = response.request.url.encodedPath
+        if (path.endsWith("/auth/login") ||
+            path.endsWith("/auth/register") ||
+            path.endsWith("/auth/oauth") ||
+            path.endsWith("/auth/send-pin") ||
+            path.endsWith("/auth/reset-password") ||
+            path.endsWith("/auth/refresh")
+        ) {
+            return null
+        }
+
         if (response.responseCount > 2) {
             return null
         }

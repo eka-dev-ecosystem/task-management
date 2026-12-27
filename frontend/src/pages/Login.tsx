@@ -1,20 +1,37 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
+import { authApi, getLocalizedErrorMessage } from '@/api'
 import { BrandLogo, OAuthSetupModal, useAppToast } from '@/components'
 import { useAppleAuth, useGoogleAuth } from '@/hooks'
 import { useTranslation } from '@/i18n'
 import { useAuthStore, useUIStore } from '@/stores'
 
+type AuthMode = 'signin' | 'register' | 'reset'
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { loginDev, loading, isAuthenticated } = useAuthStore()
+  const { loginWithEmail, registerWithEmail, loginDev, loading, isAuthenticated } = useAuthStore()
   const { theme, toggleTheme } = useUIStore()
   const { t, locale, toggleLocale } = useTranslation()
   const toast = useAppToast()
 
+  const isDev = import.meta.env.DEV
+
+  const [mode, setMode] = useState<AuthMode>('signin')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [pin, setPin] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [isSendingPin, setIsSendingPin] = useState(false)
+  const [pinCooldown, setPinCooldown] = useState(0)
+  const [pinSentEmail, setPinSentEmail] = useState<string | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null)
   const [setupModalProvider, setSetupModalProvider] = useState<'google' | 'apple' | null>(null)
 
   const targetDestination =
@@ -26,6 +43,25 @@ export default function Login() {
       navigate(targetDestination, { replace: true })
     }
   }, [isAuthenticated, navigate, targetDestination])
+
+  // PIN resend cooldown timer
+  useEffect(() => {
+    if (pinCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setPinCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [pinCooldown])
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode)
+    setAuthError(null)
+    setAuthSuccess(null)
+    setPassword('')
+    setPin('')
+    setPinSentEmail(null)
+    setShowPassword(false)
+  }
 
   const { isAuthenticating: isGoogleAuthenticating, loginWithGooglePopup } = useGoogleAuth({
     onSuccess: () => navigate(targetDestination, { replace: true }),
@@ -43,6 +79,101 @@ export default function Login() {
 
   const isBusy = loading || isGoogleAuthenticating || isAppleAuthenticating
 
+  const handleSendPin = async () => {
+    const cleanEmail = email.trim().toLowerCase()
+    setAuthError(null)
+    setAuthSuccess(null)
+
+    if (!EMAIL_RE.test(cleanEmail)) {
+      setAuthError(t('login.validationEmail'))
+      return
+    }
+
+    const purpose = mode === 'register' ? 'register' : 'reset_password'
+    setIsSendingPin(true)
+    try {
+      const res = await authApi.sendPin({ email: cleanEmail, purpose })
+      const cooldown = res.data?.cooldown_seconds || 60
+      setPinCooldown(cooldown)
+      setPinSentEmail(cleanEmail)
+    } catch (err) {
+      setAuthError(getLocalizedErrorMessage(err, t))
+    } finally {
+      setIsSendingPin(false)
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setAuthError(null)
+    setAuthSuccess(null)
+
+    const cleanEmail = email.trim().toLowerCase()
+    if (!EMAIL_RE.test(cleanEmail)) {
+      setAuthError(t('login.validationEmail'))
+      return
+    }
+
+    if (mode === 'signin') {
+      if (!password) {
+        setAuthError(t('login.validationPasswordLength'))
+        return
+      }
+      try {
+        await loginWithEmail({ email: cleanEmail, password })
+        toast.success(t('login.signInSuccess'))
+        navigate(targetDestination, { replace: true })
+      } catch (err) {
+        setAuthError(getLocalizedErrorMessage(err, t))
+      }
+      return
+    }
+
+    if (mode === 'register') {
+      const cleanName = name.trim()
+      if (cleanName.length < 3) {
+        setAuthError(t('login.validationName'))
+        return
+      }
+      if (!/^\d{6}$/.test(pin)) {
+        setAuthError(t('login.validationPin'))
+        return
+      }
+      if (password.length < 8 || password.length > 72) {
+        setAuthError(t('login.validationPasswordLength'))
+        return
+      }
+      try {
+        await registerWithEmail({ name: cleanName, email: cleanEmail, password, pin })
+        toast.success(t('login.registerSuccess'))
+        navigate(targetDestination, { replace: true })
+      } catch (err) {
+        setAuthError(getLocalizedErrorMessage(err, t))
+      }
+      return
+    }
+
+    // Reset password mode
+    if (!/^\d{6}$/.test(pin)) {
+      setAuthError(t('login.validationPin'))
+      return
+    }
+    if (password.length < 8 || password.length > 72) {
+      setAuthError(t('login.validationPasswordLength'))
+      return
+    }
+    try {
+      await authApi.resetPassword({ email: cleanEmail, pin, new_password: password })
+      setMode('signin')
+      setPassword('')
+      setPin('')
+      setPinSentEmail(null)
+      setAuthSuccess(t('login.resetSuccess'))
+    } catch (err) {
+      setAuthError(getLocalizedErrorMessage(err, t))
+    }
+  }
+
   const handleDevDemoLogin = useCallback(async () => {
     setAuthError(null)
     try {
@@ -50,22 +181,28 @@ export default function Login() {
         email: 'creator@taskhub.dev',
         name: 'Creator Demo'
       })
-      toast.success('Signed in as Creator Demo', 'Access Granted')
+      toast.success(t('login.demoSuccessMsg'), t('login.demoSuccessTitle'))
       navigate(targetDestination, { replace: true })
     } catch (err: unknown) {
-      setAuthError((err as Error).message || 'Demo sign-in failed')
+      setAuthError(getLocalizedErrorMessage(err, t))
     }
-  }, [loginDev, navigate, targetDestination, toast])
+  }, [loginDev, navigate, targetDestination, toast, t])
 
-  // Keyboard shortcut listeners (D = Demo, G = Google, A = Apple, Esc = Home)
+  // Keyboard shortcut listeners (D = Demo in dev only, G = Google, A = Apple, Esc = Home)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return
+      }
       if (setupModalProvider) return
 
-      if (e.key === 'd' || e.key === 'D') {
+      if (isDev && (e.key === 'd' || e.key === 'D')) {
         e.preventDefault()
-        if (!isBusy) handleDevDemoLogin()
+        if (!isBusy) void handleDevDemoLogin()
       } else if (e.key === 'g' || e.key === 'G') {
         e.preventDefault()
         if (!isBusy) loginWithGooglePopup()
@@ -80,6 +217,7 @@ export default function Login() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [
+    isDev,
     isBusy,
     setupModalProvider,
     handleDevDemoLogin,
@@ -87,6 +225,20 @@ export default function Login() {
     loginWithApplePopup,
     navigate
   ])
+
+  const heading =
+    mode === 'signin'
+      ? t('login.headingSignIn')
+      : mode === 'register'
+        ? t('login.headingRegister')
+        : t('login.headingReset')
+
+  const subtitle =
+    mode === 'signin'
+      ? t('login.subtitleSignIn')
+      : mode === 'register'
+        ? t('login.subtitleRegister')
+        : t('login.subtitleReset')
 
   return (
     <div className="min-h-screen w-full flex flex-col lg:flex-row bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors selection:bg-indigo-500/30 selection:text-indigo-200 relative overflow-x-hidden">
@@ -97,11 +249,8 @@ export default function Login() {
         <div className="absolute top-10 right-10 w-[400px] h-[400px] bg-sky-500/20 rounded-full blur-[110px]" />
       </div>
 
-      {/* =========================================================================
-          LEFT HALF: NATURAL WORKSPACE SHOWCASE (Kanban + Scratchpad Duo)
-          ========================================================================= */}
+      {/* LEFT HALF: WORKSPACE SHOWCASE */}
       <div className="hidden lg:flex lg:col-span-7 flex-1 flex-col justify-between p-10 xl:p-14 relative z-10 border-r border-slate-200/80 dark:border-slate-900 bg-white/40 dark:bg-slate-950/70 backdrop-blur-xl">
-        {/* Top Header: Brand & Back to Home */}
         <div className="flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group cursor-pointer">
             <BrandLogo
@@ -118,32 +267,28 @@ export default function Login() {
             className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-xs"
           >
             <i className="pi pi-arrow-left text-[10px]" />
-            <span>Back to Home</span>
+            <span>{t('login.backToHome')}</span>
             <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
               Esc
             </kbd>
           </Link>
         </div>
 
-        {/* Center Showcase Content: Realistic Kanban Board & Notes Duo */}
         <div className="max-w-2xl mx-auto w-full my-8 space-y-6">
           <div className="space-y-2 text-left">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-xs font-medium shadow-xs">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-              <span>Smart Productivity Workspace</span>
+              <span>{t('login.showcaseBadge')}</span>
             </div>
             <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-              Manage Tasks, Projects & Notes Seamlessly
+              {t('login.showcaseTitle')}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Designed for effortless productivity. Visual Kanban boards, instant markdown notes,
-              and focused task tracking across all your projects.
+              {t('login.showcaseDesc')}
             </p>
           </div>
 
-          {/* Product Duo: Kanban Cards Column & Scratchpad Card */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 text-left">
-            {/* Left Column: Kanban Tasks Column */}
             <div className="md:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-4 shadow-xl backdrop-blur-xl space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2">
@@ -160,8 +305,7 @@ export default function Login() {
                 </span>
               </div>
 
-              {/* Task 1 */}
-              <div className="p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/30 dark:bg-indigo-950/20 shadow-xs space-y-2 hover:border-indigo-400 transition-colors">
+              <div className="p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/30 dark:bg-indigo-950/20 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 text-[10px] font-bold uppercase tracking-wider">
                     Urgent
@@ -171,24 +315,12 @@ export default function Login() {
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
                   Connect Cursor MCP stdio bridge for realtime status sync
                 </h4>
-                <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                  <span className="bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded font-mono">
-                    #mcp
-                  </span>
-                  <span className="bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded font-mono">
-                    #ai
-                  </span>
-                  <span className="ml-auto text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                    <i className="pi pi-check text-[9px]" /> 3/3 done
-                  </span>
-                </div>
                 <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                   <div className="bg-emerald-500 h-full w-full rounded-full" />
                 </div>
               </div>
 
-              {/* Task 2 */}
-              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-2 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 text-[10px] font-bold uppercase tracking-wider">
                     High
@@ -196,23 +328,14 @@ export default function Login() {
                   <span className="text-[10px] font-mono text-slate-400">#TSK-108</span>
                 </div>
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-                  Implement Apple Sign-In JWKS cryptographic validation
+                  Email PIN verification & multi-platform password sync
                 </h4>
-                <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                  <span className="bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded font-mono">
-                    #security
-                  </span>
-                  <span className="ml-auto text-indigo-600 dark:text-indigo-400 font-medium">
-                    80%
-                  </span>
-                </div>
                 <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                   <div className="bg-indigo-500 h-full w-4/5 rounded-full" />
                 </div>
               </div>
             </div>
 
-            {/* Right Column: Markdown Scratchpad */}
             <div className="md:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/80 p-4 shadow-xl backdrop-blur-xl flex flex-col justify-between space-y-3">
               <div className="space-y-2">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
@@ -224,33 +347,26 @@ export default function Login() {
                     <i className="pi pi-bookmark-fill text-[9px]" /> Pinned
                   </span>
                 </div>
-                <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Sprint Roadmap Notes
-                </h4>
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/60 dark:border-slate-800/60 font-mono text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
                   <p className="text-indigo-600 dark:text-indigo-400 font-semibold">## Goals</p>
                   <p className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                     <i className="pi pi-check text-[9px]" /> Sub-10ms query latency
                   </p>
                   <p className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                    <i className="pi pi-check text-[9px]" /> Native MCP Server bridge
+                    <i className="pi pi-check text-[9px]" /> Email PIN Auth
                   </p>
                   <p className="flex items-center gap-1.5 text-slate-400">
                     <i className="pi pi-circle text-[8px]" /> Automated changelogs
                   </p>
                 </div>
               </div>
-
-              <div className="pt-2">
-                <div className="w-full py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold flex items-center justify-center gap-1.5">
-                  <i className="pi pi-bolt text-[10px]" />
-                  <span>1-Click Convert to Task</span>
-                </div>
+              <div className="w-full py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold flex items-center justify-center gap-1.5">
+                <i className="pi pi-bolt text-[10px]" />
+                <span>1-Click Convert to Task</span>
               </div>
             </div>
           </div>
 
-          {/* Quick Metrics Strip */}
           <div className="grid grid-cols-3 gap-3 pt-2">
             <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 text-center space-y-0.5 shadow-xs">
               <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
@@ -279,20 +395,18 @@ export default function Login() {
           </div>
         </div>
 
-        {/* Bottom Footer Credits */}
         <div className="pt-4 border-t border-slate-200 dark:border-slate-900 text-xs text-slate-500 flex items-center justify-between font-mono">
           <span>TaskHub Workspace</span>
           <span>Cloud Sync & Security</span>
         </div>
       </div>
 
-      {/* =========================================================================
-          RIGHT HALF: SPACIOUS, NATURAL AUTHENTICATION STUDIO
-          ========================================================================= */}
-      <div className="lg:col-span-5 flex-1 flex flex-col justify-center items-center p-6 sm:p-10 lg:p-14 relative z-10">
+      {/* RIGHT HALF: AUTHENTICATION STUDIO */}
+      <div className="lg:col-span-5 flex-1 flex flex-col justify-center items-center p-5 sm:p-8 lg:p-12 relative z-10">
         {/* Top Controls: Language Switcher & Theme Toggle */}
-        <div className="absolute top-6 right-6 flex items-center gap-2">
+        <div className="absolute top-5 right-5 flex items-center gap-2">
           <button
+            type="button"
             onClick={toggleLocale}
             className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer"
             title={t('nav.switchLanguage')}
@@ -302,6 +416,7 @@ export default function Login() {
           </button>
 
           <button
+            type="button"
             onClick={toggleTheme}
             className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shadow-xs cursor-pointer"
             title={theme === 'dark' ? t('nav.lightMode') : t('nav.darkMode')}
@@ -312,85 +427,275 @@ export default function Login() {
           </button>
         </div>
 
-        {/* Spacious, Comfortable Studio Card (Not Small, Well-Balanced) */}
-        <div className="w-full max-w-lg rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-8 sm:p-12 shadow-2xl backdrop-blur-2xl space-y-7 animate-fade-in text-left">
+        <div className="w-full max-w-lg rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-6 sm:p-10 shadow-2xl backdrop-blur-2xl space-y-5 animate-fade-in text-left mt-10 lg:mt-0">
           {/* Header */}
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-center gap-2.5 mb-1">
-              <BrandLogo size={40} className="drop-shadow-sm" />
+              <BrandLogo size={36} className="drop-shadow-sm" />
               <div className="flex items-center gap-1.5">
                 <span className="font-extrabold text-lg tracking-tight text-slate-900 dark:text-white">
-                  TaskHub
+                  {t('login.brandTitle')}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-mono font-semibold border border-indigo-200 dark:border-indigo-500/30">
                   Workspace
                 </span>
               </div>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Sign In to Your Workspace
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+              {heading}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Welcome back. Choose your preferred authentication method to continue to your boards.
+              {subtitle}
             </p>
           </div>
 
-          {/* Auth Error Banner */}
+          {/* Mode Tabs (Sign In / Create Account) */}
+          {mode !== 'reset' && (
+            <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60">
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  mode === 'signin'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {t('login.tabSignIn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('register')}
+                className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  mode === 'register'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {t('login.tabRegister')}
+              </button>
+            </div>
+          )}
+
+          {/* Error / Success Banners */}
           {authError && (
-            <div className="p-3.5 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2.5">
+            <div
+              role="alert"
+              className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2"
+            >
               <i className="pi pi-exclamation-circle text-rose-500 shrink-0 text-sm" />
               <span>{authError}</span>
             </div>
           )}
-
-          {/* FEATURED: Instant One-Click Demo Sandbox */}
-          <div className="p-5 rounded-2xl border border-emerald-300/80 dark:border-emerald-500/30 bg-gradient-to-r from-emerald-50/80 to-indigo-50/60 dark:from-emerald-950/30 dark:to-indigo-950/30 space-y-3 relative overflow-hidden group shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                Instant Demo Sandbox
-              </span>
-              <kbd className="px-2 py-0.5 rounded-lg bg-white/90 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] text-slate-600 dark:text-slate-300 font-mono shadow-2xs">
-                Press [D]
-              </kbd>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Jump straight into a live interactive workspace preloaded with sprint tasks and notes.
-              Zero setup required.
-            </p>
-            <button
-              onClick={handleDevDemoLogin}
-              disabled={isBusy}
-              className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          {authSuccess && (
+            <div
+              role="status"
+              className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2"
             >
-              {loading ? (
-                <i className="pi pi-spin pi-spinner text-xs" />
-              ) : (
-                <i className="pi pi-play text-xs text-white" />
+              <i className="pi pi-check-circle text-emerald-500 shrink-0 text-sm" />
+              <span>{authSuccess}</span>
+            </div>
+          )}
+
+          {/* Email & Password Form */}
+          <form onSubmit={handleSubmit} className="space-y-3.5" noValidate={false}>
+            {mode === 'register' && (
+              <div className="space-y-1">
+                <label
+                  htmlFor="auth-name"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  {t('login.nameLabel')}
+                </label>
+                <input
+                  id="auth-name"
+                  name="name"
+                  type="text"
+                  autoComplete="name"
+                  enterKeyHint="next"
+                  required
+                  minLength={3}
+                  maxLength={100}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t('login.namePlaceholder')}
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-colors"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label
+                htmlFor="auth-email"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                {t('login.emailLabel')}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="auth-email"
+                  name="email"
+                  type="email"
+                  autoComplete="username"
+                  spellCheck={false}
+                  enterKeyHint="next"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={t('login.emailPlaceholder')}
+                  className="flex-1 min-w-0 h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-colors"
+                />
+                {mode !== 'signin' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSendPin()}
+                    disabled={isSendingPin || pinCooldown > 0 || isBusy}
+                    className="px-3.5 h-11 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center gap-1.5"
+                  >
+                    {isSendingPin && <i className="pi pi-spin pi-spinner text-[10px]" />}
+                    <span>
+                      {pinCooldown > 0
+                        ? t('login.resendIn', { seconds: pinCooldown })
+                        : t('login.sendPin')}
+                    </span>
+                  </button>
+                )}
+              </div>
+              {mode !== 'signin' && (
+                <p
+                  className={`text-[11px] ${
+                    pinSentEmail
+                      ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {pinSentEmail
+                    ? t('login.pinSentNotice', { email: pinSentEmail })
+                    : t('login.pinHintRegister')}
+                </p>
               )}
-              <span>Launch Demo Workspace (1-Click)</span>
+            </div>
+
+            {mode !== 'signin' && (
+              <div className="space-y-1">
+                <label
+                  htmlFor="auth-pin"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  {t('login.pinLabel')}
+                </label>
+                <input
+                  id="auth-pin"
+                  name="one-time-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  enterKeyHint="next"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  required
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder={t('login.pinPlaceholder')}
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono tracking-[0.4em] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:tracking-[0.4em] focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-colors"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="auth-password"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  {mode === 'reset' ? t('login.newPasswordLabel') : t('login.passwordLabel')}
+                </label>
+                {mode === 'signin' && (
+                  <button
+                    type="button"
+                    onClick={() => switchMode('reset')}
+                    className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  >
+                    {t('login.forgotPassword')}
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  enterKeyHint="done"
+                  required
+                  minLength={mode === 'signin' ? 1 : 8}
+                  maxLength={72}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={
+                    mode === 'signin'
+                      ? t('login.passwordPlaceholder')
+                      : t('login.newPasswordPlaceholder')
+                  }
+                  className="w-full h-11 pl-3.5 pr-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <i className={`pi ${showPassword ? 'pi-eye-slash' : 'pi-eye'} text-sm`} />
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="w-full h-11 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {loading && <i className="pi pi-spin pi-spinner text-xs" />}
+              <span>
+                {mode === 'signin'
+                  ? t('login.submitSignIn')
+                  : mode === 'register'
+                    ? t('login.submitRegister')
+                    : t('login.submitReset')}
+              </span>
             </button>
-          </div>
+
+            {mode === 'reset' && (
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className="w-full py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+              >
+                <i className="pi pi-arrow-left text-[10px] mr-1.5" />
+                {t('login.backToSignIn')}
+              </button>
+            )}
+          </form>
 
           {/* Divider */}
-          <div className="relative my-4">
+          <div className="relative my-2">
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-slate-200 dark:border-slate-800" />
             </div>
             <div className="relative flex justify-center text-[10px] uppercase font-mono tracking-wider">
               <span className="bg-white dark:bg-slate-900 px-3 text-slate-500">
-                Or continue with SSO
+                {t('login.orContinueWith')}
               </span>
             </div>
           </div>
 
-          {/* Spacious OAuth Buttons (Google & Apple) */}
-          <div className="space-y-3">
-            {/* Continue with Google */}
+          {/* OAuth Buttons (Google & Apple) */}
+          <div className="space-y-2.5">
             <button
+              type="button"
               onClick={loginWithGooglePopup}
               disabled={isBusy}
-              className="w-full h-12 flex items-center justify-between px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 transition-all shadow-xs disabled:opacity-50 cursor-pointer group"
+              className="w-full h-11 flex items-center justify-between px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 transition-all shadow-xs disabled:opacity-50 cursor-pointer group"
             >
               <div className="flex items-center gap-3">
                 {isGoogleAuthenticating ? (
@@ -415,18 +720,18 @@ export default function Login() {
                     />
                   </svg>
                 )}
-                <span>Continue with Google</span>
+                <span>{t('login.googleLogin')}</span>
               </div>
-              <kbd className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700/60 text-[10px] text-slate-500 dark:text-slate-400 font-mono group-hover:text-slate-800 dark:group-hover:text-slate-200">
+              <kbd className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700/60 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                 [G]
               </kbd>
             </button>
 
-            {/* Continue with Apple */}
             <button
+              type="button"
               onClick={loginWithApplePopup}
               disabled={isBusy}
-              className="w-full h-12 flex items-center justify-between px-4 rounded-xl border border-slate-900 dark:border-slate-700 bg-slate-900 dark:bg-black hover:bg-slate-800 dark:hover:bg-slate-900 text-xs sm:text-sm font-semibold text-white transition-all shadow-xs disabled:opacity-50 cursor-pointer group"
+              className="w-full h-11 flex items-center justify-between px-4 rounded-xl border border-slate-900 dark:border-slate-700 bg-slate-900 dark:bg-black hover:bg-slate-800 dark:hover:bg-slate-900 text-xs sm:text-sm font-semibold text-white transition-all shadow-xs disabled:opacity-50 cursor-pointer group"
             >
               <div className="flex items-center gap-3">
                 {isAppleAuthenticating ? (
@@ -434,30 +739,46 @@ export default function Login() {
                 ) : (
                   <i className="pi pi-apple text-base" />
                 )}
-                <span>Continue with Apple</span>
+                <span>{t('login.appleLogin')}</span>
               </div>
-              <kbd className="px-2 py-0.5 rounded bg-slate-800 text-[10px] text-slate-400 font-mono group-hover:text-white">
+              <kbd className="px-2 py-0.5 rounded bg-slate-800 text-[10px] text-slate-400 font-mono">
                 [A]
               </kbd>
             </button>
           </div>
 
-          {/* Keyboard Shortcuts Hint Bar */}
-          <div className="pt-2 flex items-center justify-center gap-4 text-[11px] text-slate-400 font-mono">
-            <span>[D] Demo</span>
-            <span>•</span>
-            <span>[G] Google</span>
-            <span>•</span>
-            <span>[A] Apple</span>
-            <span>•</span>
-            <span>[Esc] Home</span>
-          </div>
+          {/* Dev-Only Instant Demo Sandbox */}
+          {isDev && (
+            <div className="p-3.5 rounded-2xl border border-emerald-300/70 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/25 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  {t('login.devSandboxLabel')}
+                </span>
+                <kbd className="px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[9px] text-slate-500 font-mono">
+                  [D]
+                </kbd>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                {t('login.devSandboxDesc')}
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleDevDemoLogin()}
+                disabled={isBusy}
+                className="w-full h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <i className="pi pi-play text-[10px]" />
+                <span>{t('login.devDemoLogin')}</span>
+              </button>
+            </div>
+          )}
 
           {/* Privacy Note */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 text-center">
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 text-center">
             <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
               <i className="pi pi-shield text-[10px] text-emerald-500" />
-              <span>Secure and private workspace for all your productivity needs</span>
+              <span>{t('login.isolatedData')}</span>
             </p>
           </div>
         </div>
@@ -468,7 +789,7 @@ export default function Login() {
         isOpen={Boolean(setupModalProvider)}
         provider={setupModalProvider || 'google'}
         onClose={() => setSetupModalProvider(null)}
-        onUseDemoLogin={handleDevDemoLogin}
+        onUseDemoLogin={isDev ? handleDevDemoLogin : undefined}
       />
     </div>
   )

@@ -57,3 +57,33 @@ export interface DevLoginPayload {
   email: string
   name?: string
 }
+
+export type VerificationPinPurpose = 'register' | 'reset_password'
+
+export interface SendPinPayload {
+  email: string
+  purpose: VerificationPinPurpose
+}
+
+export interface SendPinResponse {
+  expires_in_seconds: number
+  cooldown_seconds: number
+}
+
+export interface LoginPayload {
+  email: string
+  password: string
+}
+
+export interface RegisterPayload {
+  name: string
+  email: string
+  password: string
+  pin: string
+}
+
+export interface ResetPasswordPayload {
+  email: string
+  pin: string
+  new_password: string
+}
