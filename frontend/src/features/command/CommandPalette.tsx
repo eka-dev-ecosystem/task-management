@@ -235,7 +235,7 @@ export const CommandPalette: React.FC = () => {
                     key={noteItem.id}
                     onClick={() => {
                       closeCommandPalette()
-                      navigate('/notes')
+                      navigate(`/notes?note=${noteItem.id}`)
                     }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 text-left transition-colors cursor-pointer"
                   >

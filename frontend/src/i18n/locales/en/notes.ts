@@ -61,6 +61,16 @@ export const noteModal = {
   }
 }
 
+export const noteDetail = {
+  copyContent: 'Copy content',
+  copiedContent: 'Copied',
+  emptyContent: 'No content in this note yet.',
+  updatedAt: 'Updated {date}',
+  pinnedBadge: 'Pinned',
+  editNote: 'Edit Note',
+  viewTask: 'Open Task #{id}'
+}
+
 export const convertModal = {
   title: 'Convert Idea to Task',
   subtitle: 'Upgrade this scratchpad note into an actionable task pipeline item.',

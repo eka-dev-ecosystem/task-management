@@ -6,6 +6,7 @@ import type { Note } from '@/types'
 
 interface NoteCardProps {
   note: Note
+  onView: (note: Note) => void
   onEdit: (note: Note) => void
   onDelete: (id: number) => void
   onTogglePin: (note: Note) => void
@@ -29,6 +30,7 @@ const COLOR_CLASSES: Record<string, string> = {
 
 export const NoteCard: React.FC<NoteCardProps> = ({
   note,
+  onView,
   onEdit,
   onDelete,
   onTogglePin,
@@ -57,7 +59,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
               )}
             </div>
             <h3
-              onClick={() => onEdit(note)}
+              onClick={() => onView(note)}
               className="font-medium text-slate-800 dark:text-slate-100 text-sm leading-snug cursor-pointer group-hover:text-indigo-600 dark:group-hover:text-indigo-300 transition-colors line-clamp-2"
             >
               {note.title}
@@ -78,7 +80,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
         {/* Content Snippet */}
         {note.content && (
-          <div onClick={() => onEdit(note)} className="mb-3 cursor-pointer">
+          <div onClick={() => onView(note)} className="mb-3 cursor-pointer">
             <FlexMarkdownView content={note.content} compact maxLines={5} />
           </div>
         )}

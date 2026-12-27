@@ -62,6 +62,16 @@ export const noteModal = {
   }
 }
 
+export const noteDetail = {
+  copyContent: 'Salin isi',
+  copiedContent: 'Tersalin',
+  emptyContent: 'Catatan ini belum memiliki isi.',
+  updatedAt: 'Diperbarui {date}',
+  pinnedBadge: 'Disematkan',
+  editNote: 'Ubah Catatan',
+  viewTask: 'Buka Tugas #{id}'
+}
+
 export const convertModal = {
   title: 'Konversi Ide ke Tugas',
   subtitle: 'Tingkatkan catatan coretan menjadi tugas aktif yang dapat dikerjakan.',

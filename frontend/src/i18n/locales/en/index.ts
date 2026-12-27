@@ -7,7 +7,7 @@ import { errors } from './errors'
 import { landing } from './landing'
 import { mcp } from './mcp'
 import { nav } from './nav'
-import { convertModal, noteModal, notes } from './notes'
+import { convertModal, noteDetail, noteModal, notes } from './notes'
 import { projects } from './projects'
 import { reminders } from './reminders'
 import { settings } from './settings'
@@ -28,6 +28,7 @@ export const en = {
   calendar,
   notes,
   noteModal,
+  noteDetail,
   convertModal,
   mcp,
   commandPalette,

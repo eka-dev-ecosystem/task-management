@@ -6,26 +6,33 @@ import {
   useCreateNote,
   useDeleteNote,
   useNotes,
+  useTasks,
   useUpdateNote,
   useUrlQueryState
 } from '@/hooks'
 import { useTranslation } from '@/i18n'
+import { useTaskStore } from '@/stores'
 import type {
   ConvertToTaskPayload,
   CreateNotePayload,
   Note,
   NoteFilterParams,
+  Task,
   UpdateNotePayload
 } from '@/types'
 
 import { ConvertToTaskModal } from './ConvertToTaskModal'
 import { NoteCard } from './NoteCard'
+import { NoteDetailModal } from './NoteDetailModal'
 import { NoteModal } from './NoteModal'
 
 export const NoteGrid: React.FC = () => {
   const [activeTag, setActiveTag] = useUrlQueryState('tag', '')
   const [activeType, setActiveType] = useUrlQueryState<'' | 'actionable' | 'knowledge'>('type', '')
+  const [activeNoteParam, setActiveNoteParam] = useUrlQueryState('note', '')
   const { data: rawAllNotes } = useNotes()
+  const { data: rawTasks } = useTasks()
+  const { openDrawer } = useTaskStore()
 
   const filterParams: NoteFilterParams = {}
   if (activeTag) filterParams.tag = activeTag
@@ -40,6 +47,7 @@ export const NoteGrid: React.FC = () => {
   } = useNotes(Object.keys(filterParams).length > 0 ? filterParams : undefined)
   const allNotes = Array.isArray(rawAllNotes) ? rawAllNotes : []
   const notes = Array.isArray(rawNotes) ? rawNotes : []
+  const allTasks: Task[] = Array.isArray(rawTasks) ? rawTasks : []
   const { t } = useTranslation()
 
   const createNoteMutation = useCreateNote()
@@ -65,6 +73,13 @@ export const NoteGrid: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingNote, setEditingNote] = useState<Note | null>(null)
   const [convertingNote, setConvertingNote] = useState<Note | null>(null)
+
+  const parsedNoteId = activeNoteParam ? Number(activeNoteParam) : NaN
+  const viewingNote = Number.isFinite(parsedNoteId)
+    ? (allNotes.find((n) => n.id === parsedNoteId) ??
+      notes.find((n) => n.id === parsedNoteId) ??
+      null)
+    : null
 
   // Collect all unique tags from all notes
   const allTags = Array.from(new Set(allNotes.flatMap((n) => n.tags || [])))
@@ -217,6 +232,7 @@ export const NoteGrid: React.FC = () => {
             <NoteCard
               key={note.id}
               note={note}
+              onView={(n) => setActiveNoteParam(String(n.id))}
               onEdit={handleEdit}
               onDelete={handleDeleteNote}
               onTogglePin={handleTogglePin}
@@ -227,6 +243,34 @@ export const NoteGrid: React.FC = () => {
       )}
 
       {/* Modals */}
+      <NoteDetailModal
+        note={viewingNote}
+        isDeleting={deleteNoteMutation.isPending}
+        onClose={() => setActiveNoteParam('')}
+        onEdit={(n) => {
+          setActiveNoteParam('')
+          handleEdit(n)
+        }}
+        onTogglePin={handleTogglePin}
+        onConvertToTask={(n) => {
+          setActiveNoteParam('')
+          setConvertingNote(n)
+        }}
+        onDelete={async (id) => {
+          await deleteNoteMutation.mutateAsync(id)
+          setActiveNoteParam('')
+        }}
+        onTagClick={(tag) => {
+          setActiveTag(tag)
+          setActiveNoteParam('')
+        }}
+        onOpenTask={(taskId) => {
+          const found = allTasks.find((tk) => tk.id === taskId)
+          setActiveNoteParam('')
+          if (found) openDrawer(found)
+        }}
+      />
+
       <NoteModal
         isOpen={isModalOpen}
         initialNote={editingNote}

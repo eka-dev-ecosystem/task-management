@@ -1,4 +1,5 @@
 export * from './ConvertToTaskModal'
 export * from './NoteCard'
+export * from './NoteDetailModal'
 export * from './NoteGrid'
 export * from './NoteModal'

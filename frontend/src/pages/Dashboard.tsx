@@ -10,6 +10,7 @@ import {
 } from '@/components'
 import { ConvertToTaskModal } from '@/features/notes/ConvertToTaskModal'
 import { NoteCard } from '@/features/notes/NoteCard'
+import { NoteDetailModal } from '@/features/notes/NoteDetailModal'
 import { NoteModal } from '@/features/notes/NoteModal'
 import { TaskDetailModal } from '@/features/tasks/TaskDetailModal'
 import { TaskFocusHorizon } from '@/features/tasks/TaskFocusHorizon'
@@ -71,8 +72,12 @@ export default function Dashboard() {
   }
 
   const [quickIdea, setQuickIdea] = useState('')
+  const [viewingNoteId, setViewingNoteId] = useState<number | null>(null)
   const [editingNote, setEditingNote] = useState<Note | null>(null)
   const [convertingNote, setConvertingNote] = useState<Note | null>(null)
+
+  const viewingNote =
+    viewingNoteId !== null ? (notes.find((n) => n.id === viewingNoteId) ?? null) : null
 
   const handleQuickIdeaSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -362,6 +367,7 @@ export default function Dashboard() {
                 <NoteCard
                   key={note.id}
                   note={note}
+                  onView={(n) => setViewingNoteId(n.id)}
                   onEdit={(n) => setEditingNote(n)}
                   onDelete={handleDeleteNote}
                   onTogglePin={(n) =>
@@ -471,6 +477,35 @@ export default function Dashboard() {
       {/* Global Modals */}
       <TaskDetailModal />
       <TaskModal />
+
+      <NoteDetailModal
+        note={viewingNote}
+        isDeleting={deleteNoteMutation.isPending}
+        onClose={() => setViewingNoteId(null)}
+        onEdit={(n) => {
+          setViewingNoteId(null)
+          setEditingNote(n)
+        }}
+        onTogglePin={(n) =>
+          updateNoteMutation.mutate({
+            id: n.id,
+            payload: { is_pinned: !n.is_pinned }
+          })
+        }
+        onConvertToTask={(n) => {
+          setViewingNoteId(null)
+          setConvertingNote(n)
+        }}
+        onDelete={async (id) => {
+          await deleteNoteMutation.mutateAsync(id)
+          setViewingNoteId(null)
+        }}
+        onOpenTask={(taskId) => {
+          const found = tasks.find((tk) => tk.id === taskId)
+          setViewingNoteId(null)
+          if (found) openDrawer(found)
+        }}
+      />
 
       <NoteModal
         isOpen={Boolean(editingNote)}
