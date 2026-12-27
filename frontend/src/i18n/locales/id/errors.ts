@@ -32,6 +32,8 @@ export const errors = {
   VERIFICATION_PIN_EXPIRED: 'PIN verifikasi sudah kedaluwarsa. Silakan minta PIN baru.',
   PIN_MAX_ATTEMPTS_EXCEEDED: 'Terlalu banyak percobaan PIN gagal. Silakan minta PIN baru.',
   PIN_COOLDOWN_ACTIVE: 'Mohon tunggu sebentar sebelum meminta PIN baru.',
+  PIN_DAILY_LIMIT_EXCEEDED:
+    'Batas permintaan PIN harian tercapai (maks. 3x per 24 jam). Silakan coba lagi besok.',
   EMAIL_SERVICE_NOT_CONFIGURED: 'Layanan email verifikasi belum dikonfigurasi di server.',
   ACCOUNT_DEACTIVATED: 'Akun Anda dinonaktifkan. Silakan hubungi administrator.',
   TOKEN_EXPIRED: 'Sesi login Anda telah kedaluwarsa. Silakan masuk kembali.',

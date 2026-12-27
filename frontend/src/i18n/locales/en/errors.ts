@@ -32,6 +32,8 @@ export const errors = {
   VERIFICATION_PIN_EXPIRED: 'Verification PIN has expired. Please request a new PIN.',
   PIN_MAX_ATTEMPTS_EXCEEDED: 'Too many failed PIN attempts. Please request a new PIN.',
   PIN_COOLDOWN_ACTIVE: 'Please wait a moment before requesting another PIN.',
+  PIN_DAILY_LIMIT_EXCEEDED:
+    'Daily verification PIN limit reached (max 3 per 24 hours). Please try again tomorrow.',
   EMAIL_SERVICE_NOT_CONFIGURED: 'Email verification service is not configured on the server.',
   ACCOUNT_DEACTIVATED: 'Your account is deactivated. Please contact support.',
   TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',

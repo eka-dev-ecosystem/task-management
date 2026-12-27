@@ -42,6 +42,7 @@ const (
 	pinTTL         = 10 * time.Minute
 	pinCooldown    = 60 * time.Second
 	pinMaxAttempts = 5
+	pinDailyLimit  = 3
 )
 
 // AuthService contains the authentication business logic.
@@ -173,34 +174,60 @@ func (s *AuthService) SendVerificationPin(ctx context.Context, req *SendPinReque
 		return nil, errors.BadRequestWithCode("Invalid verification purpose", constants.CodeBadRequest)
 	}
 
-	// Enforce resend cooldown for the same email + purpose
-	var lastCreated time.Time
-	err := s.db.DB.Get(
-		&lastCreated,
-		`SELECT created_at FROM email_verification_pins
-		 WHERE LOWER(email) = $1 AND purpose = $2
-		 ORDER BY created_at DESC LIMIT 1`,
-		email, purpose,
-	)
-	if err == nil && time.Since(lastCreated) < pinCooldown {
-		return nil, errors.NewAppError(
-			"Please wait before requesting another verification PIN",
-			constants.CodePinCooldownActive,
-			429,
-			nil,
-		)
-	} else if err != nil && !stderrors.Is(err, sql.ErrNoRows) {
-		return nil, errors.DatabaseError("Failed to check PIN cooldown", err)
-	}
-
-	pin, err := generateSixDigitPin()
-	if err != nil {
-		return nil, errors.InternalError("Failed to generate verification PIN", err)
-	}
-	pinHash := hashVerificationPin(email, purpose, pin)
-	expiresAt := time.Now().Add(pinTTL)
-
+	// Atomically enforce per-(email, purpose) daily limit (3x/24h) and 60s cooldown under an advisory lock.
+	var pin string
 	pinID, err := database.Transact(s.db, func(tx *sqlx.Tx) (int64, error) {
+		lockKey := "send_pin:" + email + ":" + purpose
+		if _, err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext($1))", lockKey); err != nil {
+			return 0, errors.DatabaseError("Failed to acquire PIN rate limit lock", err)
+		}
+
+		// Check rolling 24h limit BEFORE cooldown so attempt #4 immediately reports daily limit exceeded.
+		var dailyCount int
+		if err := tx.Get(
+			&dailyCount,
+			`SELECT COUNT(*) FROM email_verification_pins
+			 WHERE LOWER(email) = $1 AND purpose = $2 AND created_at >= NOW() - INTERVAL '24 hours'`,
+			email, purpose,
+		); err != nil {
+			return 0, errors.DatabaseError("Failed to check daily PIN limit", err)
+		}
+		if dailyCount >= pinDailyLimit {
+			return 0, errors.NewAppError(
+				"Daily verification PIN limit reached. Please try again after 24 hours.",
+				constants.CodePinDailyLimitExceeded,
+				429,
+				nil,
+			)
+		}
+
+		var lastCreated time.Time
+		err := tx.Get(
+			&lastCreated,
+			`SELECT created_at FROM email_verification_pins
+			 WHERE LOWER(email) = $1 AND purpose = $2
+			 ORDER BY created_at DESC LIMIT 1`,
+			email, purpose,
+		)
+		if err == nil && time.Since(lastCreated) < pinCooldown {
+			return 0, errors.NewAppError(
+				"Please wait before requesting another verification PIN",
+				constants.CodePinCooldownActive,
+				429,
+				nil,
+			)
+		} else if err != nil && !stderrors.Is(err, sql.ErrNoRows) {
+			return 0, errors.DatabaseError("Failed to check PIN cooldown", err)
+		}
+
+		generatedPin, err := generateSixDigitPin()
+		if err != nil {
+			return 0, errors.InternalError("Failed to generate verification PIN", err)
+		}
+		pin = generatedPin
+		pinHash := hashVerificationPin(email, purpose, pin)
+		expiresAt := time.Now().Add(pinTTL)
+
 		if _, err := tx.Exec(
 			`UPDATE email_verification_pins SET used_at = NOW()
 			 WHERE LOWER(email) = $1 AND purpose = $2 AND used_at IS NULL`,

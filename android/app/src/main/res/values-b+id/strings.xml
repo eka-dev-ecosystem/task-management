@@ -54,6 +54,7 @@
     <string name="auth_err_pin_expired">PIN verifikasi sudah kedaluwarsa. Silakan minta PIN baru.</string>
     <string name="auth_err_pin_max_attempts">Terlalu banyak percobaan PIN gagal. Silakan minta PIN baru.</string>
     <string name="auth_err_pin_cooldown">Mohon tunggu sebentar sebelum meminta PIN baru.</string>
+    <string name="auth_err_pin_daily_limit">Batas permintaan PIN harian tercapai (maks. 3x per 24 jam). Silakan coba lagi besok.</string>
     <string name="auth_err_account_deactivated">Akun Anda dinonaktifkan. Silakan hubungi administrator.</string>
     <string name="auth_err_email_not_configured">Layanan email verifikasi belum dikonfigurasi di server.</string>
     <string name="password_security_title">Kata Sandi &amp; Keamanan</string>

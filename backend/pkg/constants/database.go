@@ -60,6 +60,7 @@ const (
 	CodeVerificationPinExpired           = "VERIFICATION_PIN_EXPIRED"
 	CodePinMaxAttemptsExceeded           = "PIN_MAX_ATTEMPTS_EXCEEDED"
 	CodePinCooldownActive                = "PIN_COOLDOWN_ACTIVE"
+	CodePinDailyLimitExceeded            = "PIN_DAILY_LIMIT_EXCEEDED"
 	CodeEmailServiceNotConfigured        = "EMAIL_SERVICE_NOT_CONFIGURED"
 	CodeAccountDeactivated               = "ACCOUNT_DEACTIVATED"
 	CodeTokenExpired                     = "TOKEN_EXPIRED"

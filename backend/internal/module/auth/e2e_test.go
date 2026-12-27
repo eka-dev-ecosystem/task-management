@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -589,5 +590,239 @@ func TestDevLoginBlockedInProductionE2E(t *testing.T) {
 	}
 	if leftover != 0 {
 		t.Fatalf("expected failed production email send to delete PIN row so user avoids cooldown, got %d rows", leftover)
+	}
+}
+
+func TestPinDailyLimitE2E(t *testing.T) {
+	db, app, emailSender := setupAuthE2E(t, "development")
+
+	// 1. reset_password 3x/24h rolling limit
+	resetEmail := "daily.reset@example.com"
+	_, err := db.DB.Exec(
+		`INSERT INTO users (name, email, auth_provider, is_active, timezone, due_date_warning_threshold, email_notifications_enabled, created_at, updated_at)
+		 VALUES ($1, $2, 'email', true, 'Asia/Jakarta', 1440, true, NOW(), NOW())`,
+		"Daily Reset User", resetEmail,
+	)
+	if err != nil {
+		t.Fatalf("failed to seed user: %v", err)
+	}
+
+	for i := 1; i <= 3; i++ {
+		if i > 1 {
+			_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", resetEmail, PinPurposeResetPassword)
+		}
+		resp, payload := doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+			"email":   resetEmail,
+			"purpose": PinPurposeResetPassword,
+		}, "")
+		assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+	}
+	if emailSender.count() != 3 {
+		t.Fatalf("expected 3 reset emails sent, got %d", emailSender.count())
+	}
+
+	// Attempt #4 immediately (even during 60s cooldown) -> 429 PIN_DAILY_LIMIT_EXCEEDED (not PIN_COOLDOWN_ACTIVE)
+	sentBefore := emailSender.count()
+	resp, payload := doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+		"email":   resetEmail,
+		"purpose": PinPurposeResetPassword,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusTooManyRequests, "PIN_DAILY_LIMIT_EXCEEDED")
+	if emailSender.count() != sentBefore {
+		t.Fatalf("expected 0 extra emails sent during daily limit rejection")
+	}
+
+	// Attempt #4 after cooldown expires -> STILL 429 PIN_DAILY_LIMIT_EXCEEDED
+	_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", resetEmail, PinPurposeResetPassword)
+	resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+		"email":   resetEmail,
+		"purpose": PinPurposeResetPassword,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusTooManyRequests, "PIN_DAILY_LIMIT_EXCEEDED")
+	if emailSender.count() != sentBefore {
+		t.Fatalf("expected 0 extra emails sent after cooldown while at daily limit")
+	}
+
+	// Age oldest PIN beyond 24h rolling window -> next request succeeds
+	_, _ = db.DB.Exec(
+		`UPDATE email_verification_pins SET created_at = NOW() - INTERVAL '25 hours'
+		 WHERE id = (
+		   SELECT id FROM email_verification_pins
+		   WHERE LOWER(email) = $1 AND purpose = $2
+		   ORDER BY created_at ASC LIMIT 1
+		 )`,
+		resetEmail, PinPurposeResetPassword,
+	)
+	resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+		"email":   resetEmail,
+		"purpose": PinPurposeResetPassword,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+
+	// 2. register 3x/24h limit & purpose isolation
+	regEmail := "daily.reg@example.com"
+	var lastRegPin string
+	for i := 1; i <= 3; i++ {
+		if i > 1 {
+			_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", regEmail, PinPurposeRegister)
+		}
+		resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+			"email":   regEmail,
+			"purpose": PinPurposeRegister,
+		}, "")
+		assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+		lastRegPin = emailSender.last().Pin
+	}
+
+	_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", regEmail, PinPurposeRegister)
+	resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+		"email":   regEmail,
+		"purpose": PinPurposeRegister,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusTooManyRequests, "PIN_DAILY_LIMIT_EXCEEDED")
+
+	// Register using 3rd PIN succeeds, and reset_password quota for the same email is independent
+	resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"name":     "Daily Reg User",
+		"email":    regEmail,
+		"password": "StrongPass#2026",
+		"pin":      lastRegPin,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusCreated, "CREATED")
+
+	resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+		"email":   regEmail,
+		"purpose": PinPurposeResetPassword,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+
+	// 3. Failed email delivery does NOT consume daily quota
+	failQuotaEmail := "daily.failquota@example.com"
+	_, err = db.DB.Exec(
+		`INSERT INTO users (name, email, auth_provider, is_active, timezone, due_date_warning_threshold, email_notifications_enabled, created_at, updated_at)
+		 VALUES ($1, $2, 'email', true, 'Asia/Jakarta', 1440, true, NOW(), NOW())`,
+		"Fail Quota User", failQuotaEmail,
+	)
+	if err != nil {
+		t.Fatalf("failed to seed fail quota user: %v", err)
+	}
+	for i := 1; i <= 2; i++ {
+		if i > 1 {
+			_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", failQuotaEmail, PinPurposeResetPassword)
+		}
+		resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+			"email":   failQuotaEmail,
+			"purpose": PinPurposeResetPassword,
+		}, "")
+		assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+	}
+	_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", failQuotaEmail, PinPurposeResetPassword)
+
+	emailSender.mu.Lock()
+	emailSender.sendErr = stderrors.New("resend temporary failure")
+	emailSender.mu.Unlock()
+
+	resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+		"email":   failQuotaEmail,
+		"purpose": PinPurposeResetPassword,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusServiceUnavailable, "SERVICE_ERROR")
+
+	var countAfterFail int
+	if err := db.DB.Get(&countAfterFail, "SELECT COUNT(*) FROM email_verification_pins WHERE LOWER(email) = $1 AND purpose = $2", failQuotaEmail, PinPurposeResetPassword); err != nil {
+		t.Fatalf("failed counting pins: %v", err)
+	}
+	if countAfterFail != 2 {
+		t.Fatalf("expected failed email send to remove row leaving count=2, got %d", countAfterFail)
+	}
+
+	emailSender.mu.Lock()
+	emailSender.sendErr = nil
+	emailSender.mu.Unlock()
+
+	resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+		"email":   failQuotaEmail,
+		"purpose": PinPurposeResetPassword,
+	}, "")
+	assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+
+	// 4. Anti-enumeration preserved for unknown email (5 calls all 200, 0 emails)
+	sentBefore = emailSender.count()
+	for i := 0; i < 5; i++ {
+		resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+			"email":   "ghost.limit@example.com",
+			"purpose": PinPurposeResetPassword,
+		}, "")
+		assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+	}
+	if emailSender.count() != sentBefore {
+		t.Fatalf("expected 0 emails sent for unknown email even after 5 requests")
+	}
+
+	// 5. Concurrency safety via pg_advisory_xact_lock (2 concurrent requests for the 3rd slot -> 1x 200, 1x 429)
+	raceEmail := "daily.race@example.com"
+	_, err = db.DB.Exec(
+		`INSERT INTO users (name, email, auth_provider, is_active, timezone, due_date_warning_threshold, email_notifications_enabled, created_at, updated_at)
+		 VALUES ($1, $2, 'email', true, 'Asia/Jakarta', 1440, true, NOW(), NOW())`,
+		"Race User", raceEmail,
+	)
+	if err != nil {
+		t.Fatalf("failed to seed race user: %v", err)
+	}
+	for i := 1; i <= 2; i++ {
+		if i > 1 {
+			_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", raceEmail, PinPurposeResetPassword)
+		}
+		resp, payload = doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+			"email":   raceEmail,
+			"purpose": PinPurposeResetPassword,
+		}, "")
+		assertStatusAndCode(t, resp, payload, http.StatusOK, "SUCCESS")
+	}
+	_, _ = db.DB.Exec("UPDATE email_verification_pins SET created_at = created_at - INTERVAL '2 minutes' WHERE LOWER(email) = $1 AND purpose = $2", raceEmail, PinPurposeResetPassword)
+
+	type raceResult struct {
+		status int
+		code   string
+	}
+	results := make([]raceResult, 2)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for idx := 0; idx < 2; idx++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			r, p := doJSONReq(t, app, http.MethodPost, "/api/v1/auth/send-pin", map[string]any{
+				"email":   raceEmail,
+				"purpose": PinPurposeResetPassword,
+			}, "")
+			c, _ := p["code"].(string)
+			results[i] = raceResult{status: r.StatusCode, code: c}
+		}(idx)
+	}
+	close(start)
+	wg.Wait()
+
+	var okCount, limitCount int
+	for _, res := range results {
+		if res.status == http.StatusOK && res.code == "SUCCESS" {
+			okCount++
+		} else if res.status == http.StatusTooManyRequests && (res.code == "PIN_DAILY_LIMIT_EXCEEDED" || res.code == "PIN_COOLDOWN_ACTIVE") {
+			limitCount++
+		} else {
+			t.Fatalf("unexpected concurrent response: %#v", results)
+		}
+	}
+	if okCount != 1 || limitCount != 1 {
+		t.Fatalf("expected exactly 1x 200 and 1x 429 on concurrent 3rd slot, got %#v", results)
+	}
+
+	var finalRaceCount int
+	if err := db.DB.Get(&finalRaceCount, "SELECT COUNT(*) FROM email_verification_pins WHERE LOWER(email) = $1 AND purpose = $2", raceEmail, PinPurposeResetPassword); err != nil {
+		t.Fatalf("failed checking race count: %v", err)
+	}
+	if finalRaceCount != 3 {
+		t.Fatalf("expected exactly 3 PIN rows after concurrent race, got %d", finalRaceCount)
 	}
 }

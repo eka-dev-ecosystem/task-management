@@ -54,6 +54,7 @@
     <string name="auth_err_pin_expired">Verification PIN has expired. Please request a new PIN.</string>
     <string name="auth_err_pin_max_attempts">Too many failed PIN attempts. Please request a new PIN.</string>
     <string name="auth_err_pin_cooldown">Please wait a moment before requesting another PIN.</string>
+    <string name="auth_err_pin_daily_limit">Daily verification PIN limit reached (max 3 per 24 hours). Please try again tomorrow.</string>
     <string name="auth_err_account_deactivated">Your account is deactivated. Please contact support.</string>
     <string name="auth_err_email_not_configured">Email verification service is not configured on the server.</string>
     <string name="password_security_title">Password &amp; Security</string>

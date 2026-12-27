@@ -65,6 +65,7 @@ internal fun mapAuthError(throwable: Throwable, json: Json): AuthState.Error {
             "VERIFICATION_PIN_EXPIRED" -> R.string.auth_err_pin_expired
             "PIN_MAX_ATTEMPTS_EXCEEDED" -> R.string.auth_err_pin_max_attempts
             "PIN_COOLDOWN_ACTIVE" -> R.string.auth_err_pin_cooldown
+            "PIN_DAILY_LIMIT_EXCEEDED" -> R.string.auth_err_pin_daily_limit
             "ACCOUNT_DEACTIVATED" -> R.string.auth_err_account_deactivated
             "EMAIL_SERVICE_NOT_CONFIGURED" -> R.string.auth_err_email_not_configured
             else -> null
