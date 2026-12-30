@@ -144,15 +144,39 @@ fun StatusBadge(status: String) {
     }
 }
 
+fun parseProjectColor(raw: String?, fallback: Color = BrandPrimary): Color {
+    val normalized = raw?.trim().orEmpty()
+    if (normalized.isEmpty()) return fallback
+    return when (normalized.lowercase()) {
+        "indigo" -> Color(0xFF6366F1)
+        "emerald" -> Color(0xFF10B981)
+        "green" -> Color(0xFF22C55E)
+        "blue" -> Color(0xFF3B82F6)
+        "purple" -> Color(0xFF8B5CF6)
+        "violet" -> Color(0xFF7C3AED)
+        "amber" -> Color(0xFFF59E0B)
+        "yellow" -> Color(0xFFEAB308)
+        "rose" -> Color(0xFFF43F5E)
+        "red" -> Color(0xFFEF4444)
+        "pink" -> Color(0xFFEC4899)
+        "orange" -> Color(0xFFF97316)
+        "teal" -> Color(0xFF14B8A6)
+        "cyan" -> Color(0xFF06B6D4)
+        "sky" -> Color(0xFF0EA5E9)
+        "slate" -> Color(0xFF64748B)
+        "gray", "grey" -> Color(0xFF6B7280)
+        "default" -> fallback
+        else -> try {
+            Color(android.graphics.Color.parseColor(normalized))
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+}
+
 @Composable
 fun ProjectPill(name: String, colorHex: String?) {
-    val color =
-            try {
-                if (!colorHex.isNullOrEmpty()) Color(android.graphics.Color.parseColor(colorHex))
-                else BrandPrimary
-            } catch (e: Exception) {
-                BrandPrimary
-            }
+    val color = parseProjectColor(colorHex)
 
     Row(
             verticalAlignment = Alignment.CenterVertically,

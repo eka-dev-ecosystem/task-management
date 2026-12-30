@@ -72,6 +72,15 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(tokenState) {
                         if (!tokenState.isNullOrEmpty() && tokenState != "loading") {
+                            taskVm.loadTasks(reset = true)
+                            taskVm.loadProjects()
+                            taskVm.loadRecurringTasks()
+                            projectViewModel.loadData()
+                            calendarViewModel.loadMonthData(calendarViewModel.currentMonth.value)
+                            noteViewModel.loadNotes()
+                            reminderViewModel.loadReminders()
+                            profileViewModel.loadProfile()
+
                             app.sseClient.events.collect { event ->
                                 val type = event.type.orEmpty()
                                 when {
@@ -88,14 +97,7 @@ class MainActivity : ComponentActivity() {
                         if (tokenState.isNullOrEmpty()) {
                             AuthScreen(
                                 viewModel = authViewModel,
-                                onAuthSuccess = {
-                                    taskVm.loadTasks()
-                                    projectViewModel.loadData()
-                                    calendarViewModel.loadMonthData(calendarViewModel.currentMonth.value)
-                                    noteViewModel.loadNotes()
-                                    reminderViewModel.loadReminders()
-                                    profileViewModel.loadProfile()
-                                }
+                                onAuthSuccess = {}
                             )
                         } else {
                             MainNavigationScaffold(

@@ -3,6 +3,10 @@ package cloud.eka_dev.task_hub.core.designsystem
 import android.app.Activity
 import android.content.ContextWrapper
 import android.content.res.Configuration
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -107,10 +111,25 @@ fun ProvideAppLocale(
         context.createConfigurationContext(conf)
     }
 
+    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
+        ?: (hostActivity as? ActivityResultRegistryOwner)
+    val onBackPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+        ?: (hostActivity as? OnBackPressedDispatcherOwner)
+
+    val providedValues = buildList {
+        add(LocalAppActivity provides hostActivity)
+        add(LocalConfiguration provides updatedConfig)
+        add(LocalContext provides localizedContext)
+        if (activityResultRegistryOwner != null) {
+            add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+        }
+        if (onBackPressedDispatcherOwner != null) {
+            add(LocalOnBackPressedDispatcherOwner provides onBackPressedDispatcherOwner)
+        }
+    }
+
     CompositionLocalProvider(
-        LocalAppActivity provides hostActivity,
-        LocalConfiguration provides updatedConfig,
-        LocalContext provides localizedContext,
+        *providedValues.toTypedArray(),
         content = content
     )
 }

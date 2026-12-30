@@ -58,6 +58,7 @@ ios/*.xcodeproj/project.xcworkspace/xcuserdata/
 android/.gradle/
 android/app/build/
 android/local.properties
+android/e2e-artifacts/
 *.jks
 *.keystore
 *.p12

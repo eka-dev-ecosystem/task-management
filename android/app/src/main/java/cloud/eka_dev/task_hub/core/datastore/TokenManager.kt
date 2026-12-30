@@ -77,7 +77,11 @@ class TokenManager(private val context: Context) {
     suspend fun clearSession() {
         cloud.eka_dev.task_hub.core.logger.CrashReporterService.instance.setUserId(null)
         context.dataStore.edit { prefs ->
-            prefs.clear()
+            prefs.remove(ACCESS_TOKEN_KEY)
+            prefs.remove(REFRESH_TOKEN_KEY)
+            prefs.remove(USER_ID_KEY)
+            prefs.remove(USER_NAME_KEY)
+            prefs.remove(USER_EMAIL_KEY)
         }
     }
 }

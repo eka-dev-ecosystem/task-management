@@ -94,6 +94,8 @@ class ProfileViewModel(
 
     fun loadProfile() {
         viewModelScope.launch {
+            if (tokenManager.getAccessToken().isNullOrEmpty()) return@launch
+            _error.value = null
             _isLoading.value = true
             try {
                 val res = apiClient.apiService.getCurrentUser()

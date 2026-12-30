@@ -338,7 +338,7 @@ fun TaskListScreen(
 
                     // Project Filter Chips
                     uiState.projects.forEach { proj ->
-                        val projColor = Color(android.graphics.Color.parseColor(proj.color.ifEmpty { "#3B82F6" }))
+                        val projColor = parseProjectColor(proj.color, Color(0xFF3B82F6))
                         FilterChip(
                             selected = uiState.selectedProjectId == proj.id,
                             onClick = {
@@ -997,7 +997,7 @@ fun CreateTaskDialog(
                             label = { Text(stringResource(R.string.no_project), fontSize = 11.sp) }
                         )
                         projects.forEach { proj ->
-                            val projColor = Color(android.graphics.Color.parseColor(proj.color.ifEmpty { "#3B82F6" }))
+                            val projColor = parseProjectColor(proj.color, Color(0xFF3B82F6))
                             FilterChip(
                                 selected = selectedProjectId == proj.id,
                                 onClick = { selectedProjectId = proj.id },
@@ -1430,7 +1430,7 @@ fun CreateRecurringTaskDialog(
                             label = { Text(stringResource(R.string.no_project), fontSize = 11.sp) }
                         )
                         projects.forEach { proj ->
-                            val projColor = Color(android.graphics.Color.parseColor(proj.color.ifEmpty { "#3B82F6" }))
+                            val projColor = parseProjectColor(proj.color, Color(0xFF3B82F6))
                             FilterChip(
                                 selected = selectedProjectId == proj.id,
                                 onClick = { selectedProjectId = proj.id },
@@ -1779,7 +1779,7 @@ fun EditRecurringTaskDialog(
                             label = { Text(stringResource(R.string.no_project), fontSize = 11.sp) }
                         )
                         projects.forEach { proj ->
-                            val projColor = Color(android.graphics.Color.parseColor(proj.color.ifEmpty { "#3B82F6" }))
+                            val projColor = parseProjectColor(proj.color, Color(0xFF3B82F6))
                             FilterChip(
                                 selected = selectedProjectId == proj.id,
                                 onClick = { selectedProjectId = proj.id },

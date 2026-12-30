@@ -277,11 +277,7 @@ fun ProjectScreen(viewModel: ProjectViewModel) {
                             tasks.filter { it.projectId == proj.id }
                         }
                         val projColor = remember(proj.color) {
-                            try {
-                                Color(android.graphics.Color.parseColor(proj.color))
-                            } catch (e: Exception) {
-                                BrandPrimary
-                            }
+                            parseProjectColor(proj.color)
                         }
 
                         Card(
@@ -504,11 +500,7 @@ fun ProjectFormDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     PROJECT_PRESET_COLORS.forEach { hex ->
-                        val parsedColor = try {
-                            Color(android.graphics.Color.parseColor(hex))
-                        } catch (e: Exception) {
-                            BrandPrimary
-                        }
+                        val parsedColor = parseProjectColor(hex)
                         val isSelected = color.equals(hex, ignoreCase = true)
                         Box(
                             modifier = Modifier
