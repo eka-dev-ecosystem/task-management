@@ -114,12 +114,16 @@ export const TaskCommentModal: React.FC<TaskCommentModalProps> = ({
     }
   }, [isOpen, dialogEl])
 
-  const handleMainClose = () => {
+  const handleMainClose = (e: React.SyntheticEvent<HTMLDialogElement>) => {
+    if (e.target !== dialogRef.current) {
+      return
+    }
     setPendingDeleteComment(null)
     onClose()
   }
 
-  const handleConfirmClose = () => {
+  const handleConfirmClose = (e: React.SyntheticEvent<HTMLDialogElement>) => {
+    e.stopPropagation()
     const confirmEl = confirmDialogRef.current
     const returnValue = confirmEl?.returnValue ?? ''
     if (confirmEl) {
@@ -222,6 +226,7 @@ export const TaskCommentModal: React.FC<TaskCommentModalProps> = ({
       <dialog
         ref={confirmDialogRef}
         aria-labelledby={deleteHeadingId}
+        onCancel={(e) => e.stopPropagation()}
         onClose={handleConfirmClose}
         className="app-modal-dialog w-[min(26rem,calc(100vw-2rem))] animate-scale-in"
         {...({ closedby: 'closerequest' } as Record<string, string>)}

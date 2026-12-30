@@ -144,12 +144,16 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
     }
   }, [isOpen, dialogEl])
 
-  const handleMainClose = () => {
+  const handleMainClose = (e: React.SyntheticEvent<HTMLDialogElement>) => {
+    if (e.target !== dialogRef.current) {
+      return
+    }
     setIsConfirmOpen(false)
     onClose()
   }
 
-  const handleConfirmClose = async () => {
+  const handleConfirmClose = async (e: React.SyntheticEvent<HTMLDialogElement>) => {
+    e.stopPropagation()
     const confirmEl = confirmDialogRef.current
     const returnValue = confirmEl?.returnValue ?? ''
     if (confirmEl) {
@@ -400,6 +404,7 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
       <dialog
         ref={confirmDialogRef}
         aria-labelledby={deleteHeadingId}
+        onCancel={(e) => e.stopPropagation()}
         onClose={handleConfirmClose}
         className="app-modal-dialog w-[min(26rem,calc(100vw-2rem))] animate-scale-in"
         {...({ closedby: 'closerequest' } as Record<string, string>)}

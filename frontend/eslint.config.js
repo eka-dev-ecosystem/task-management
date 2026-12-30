@@ -9,7 +9,7 @@ import unusedImports from 'eslint-plugin-unused-imports'
 import simpleImportSort from 'eslint-plugin-simple-import-sort'
 
 export default tseslint.config(
-  { ignores: ['dist'] },
+  { ignores: ['dist', 'test-results', 'playwright-report', 'e2e-artifacts'] },
   {
     extends: [eslint.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],
@@ -101,6 +101,15 @@ export default tseslint.config(
         { selector: 'objectLiteralProperty', format: null },
         { selector: 'typeProperty', format: ['camelCase', 'snake_case'], leadingUnderscore: 'allow' },
       ],
+    },
+  },
+  {
+    files: ['playwright.config.ts', 'e2e/**/*.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
     },
   },
   eslintConfigPrettier,
